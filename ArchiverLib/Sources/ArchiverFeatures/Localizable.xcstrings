@@ -2353,13 +2353,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Und nun viel Spaß beim Archivieren mit\nPDF Archiver!"
+            "value" : "Und nun viel Spaß beim Archivieren mit\nPDF Archiver!\n\nBitte beachte: PDF Archiver ersetzt kein Backup. Sichere dein Archiv regelmäßig und entsorge Papieroriginale nicht vorschnell."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "And now have fun archiving with\nPDF Archiver!"
+            "value" : "And now have fun archiving with\nPDF Archiver!\n\nPlease note: PDF Archiver is not a backup. Back up your archive regularly and don't discard paper originals too soon."
           }
         }
       }

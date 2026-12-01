@@ -92,6 +92,9 @@ let package = Package(
                 dependencies: [
                     .product(name: "Logging", package: "swift-log"),
                     .product(name: "StructuredQueries", package: "swift-structured-queries")
+                ],
+                resources: [
+                    .process("Localizable.xcstrings")
                 ]),
         .target(name: "ContentExtractorStore",
                 dependencies: [

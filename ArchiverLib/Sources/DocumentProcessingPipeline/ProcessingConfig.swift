@@ -36,7 +36,22 @@ public struct ProcessingConfig: Sendable {
     /// this value.
     public var ocrEngineVersion: Int
 
-    public init(destinationFolder: URL, pdfQuality: PDFQuality, processedMarker: String, ocrEngineVersion: Int = 2) {
+    /// Kill switch: keep staged originals in ``retainedFolder`` instead of deleting them after a
+    /// successful import (see ``SafetySwitch``).
+    public var keepOriginals: Bool
+
+    /// Where ``keepOriginals`` puts the originals. Outside the staging folder, so that clearing the
+    /// temporary files cannot delete them.
+    public var retainedFolder: URL
+
+    /// `RetainedOriginals` in Application Support.
+    public static var defaultRetainedFolder: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("RetainedOriginals", isDirectory: true)
+    }
+
+    public init(destinationFolder: URL, pdfQuality: PDFQuality, processedMarker: String, ocrEngineVersion: Int = 2, keepOriginals: Bool = false, retainedFolder: URL = ProcessingConfig.defaultRetainedFolder) {
+        self.keepOriginals = keepOriginals
+        self.retainedFolder = retainedFolder
         self.destinationFolder = destinationFolder
         self.pdfQuality = pdfQuality
         self.processedMarker = processedMarker
