@@ -6,7 +6,7 @@
 import Foundation
 import Testing
 
-@testable import ArchiverStore
+@testable import ArchiverModels
 
 @Suite
 struct DocumentSafetyTests {
@@ -38,24 +38,32 @@ struct DocumentSafetyTests {
         #expect(DocumentSafety.collisionFree(url) { $0 == url }.lastPathComponent == "scan-2.pdf")
     }
 
-    @Test(arguments: [URLUbiquitousItemDownloadingStatus.notDownloaded, .downloaded])
-    func anIncompleteICloudStatusIsRefused(status: URLUbiquitousItemDownloadingStatus) {
+    @Test(arguments: [DocumentSafety.Use.moveOrDelete, .rewrite])
+    func aNotDownloadedStatusIsAlwaysRefused(use: DocumentSafety.Use) {
         #expect(throws: DocumentSafetyError.notFullyDownloaded) {
-            try DocumentSafety.verdict(status: status, isDownloading: false)
+            try DocumentSafety.verdict(status: .notDownloaded, isDownloading: false, for: use)
         }
     }
 
     @Test
-    func aDownloadInProgressIsRefusedEvenIfCurrent() {
+    func anOutdatedLocalCopyMayBeRenamedOrDeletedButNotRewritten() throws {
+        try DocumentSafety.verdict(status: .downloaded, isDownloading: false, for: .moveOrDelete)
         #expect(throws: DocumentSafetyError.notFullyDownloaded) {
-            try DocumentSafety.verdict(status: .current, isDownloading: true)
+            try DocumentSafety.verdict(status: .downloaded, isDownloading: false, for: .rewrite)
         }
     }
 
     @Test
-    func aCurrentOrNonICloudDocumentPasses() throws {
-        try DocumentSafety.verdict(status: .current, isDownloading: false)
-        try DocumentSafety.verdict(status: nil, isDownloading: false)
+    func aDownloadInProgressIsRefusedForRewritesEvenIfCurrent() {
+        #expect(throws: DocumentSafetyError.notFullyDownloaded) {
+            try DocumentSafety.verdict(status: .current, isDownloading: true, for: .rewrite)
+        }
+    }
+
+    @Test(arguments: [DocumentSafety.Use.moveOrDelete, .rewrite])
+    func aCurrentOrNonICloudDocumentPasses(use: DocumentSafety.Use) throws {
+        try DocumentSafety.verdict(status: .current, isDownloading: false, for: use)
+        try DocumentSafety.verdict(status: nil, isDownloading: false, for: use)
     }
 
     @Test
@@ -64,7 +72,7 @@ struct DocumentSafetyTests {
         try Data().write(to: root.appending(component: ".a.pdf.icloud"))
 
         #expect(throws: DocumentSafetyError.notFullyDownloaded) {
-            try DocumentSafety.ensureComplete(url)
+            try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         }
     }
 
@@ -72,7 +80,7 @@ struct DocumentSafetyTests {
     func aLocalDocumentPasses() throws {
         let url = root.appending(component: "a.pdf")
         try Data("x".utf8).write(to: url)
-        try DocumentSafety.ensureComplete(url)
+        try DocumentSafety.ensureRewritable(url)
     }
 
     @Test

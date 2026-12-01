@@ -173,7 +173,14 @@ public actor ArchiveStore: Log {
         let documentProvider = try await getProvider(for: url)
         let archiveProvider = try await getProvider(for: archiveFolder)
 
-        try DocumentSafety.ensureComplete(url)
+        let isCrossProviderMove = await archiveProvider.baseUrl != documentProvider.baseUrl
+        let writesMetadata = shouldUpdatePdfMetadata && !document.tags.isEmpty
+        if isCrossProviderMove {
+            // Copy, then delete the source: a conflict version would be dropped with it.
+            try DocumentSafety.ensureRewritable(url)
+        } else {
+            try DocumentSafety.ensureAvailable(url, for: writesMetadata ? .rewrite : .moveOrDelete)
+        }
 
         // Never replace another document: a taken name gets a numeric suffix instead.
         let wantedFilepath = archiveFolder
@@ -183,7 +190,7 @@ public actor ArchiveStore: Log {
             ? wantedFilepath
             : DocumentSafety.collisionFree(wantedFilepath, exists: ArchiveIndexer.fileOrPlaceholderExists)
 
-        if await archiveProvider.baseUrl == documentProvider.baseUrl {
+        if !isCrossProviderMove {
             try await archiveProvider.rename(from: url, to: newFilepath)
         } else {
             let documentData = try await documentProvider.fetch(url: url)
@@ -221,7 +228,7 @@ public actor ArchiveStore: Log {
     }
 
     public func delete(url: URL) async throws {
-        try DocumentSafety.ensureComplete(url)
+        try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         let provider = try await getProvider(for: url)
         try await provider.delete(url: url)
     }
