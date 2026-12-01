@@ -5,7 +5,8 @@ Three fields decide the filename.
 ## Overview
 
 The tagging form edits exactly what the filename holds: a date, a description
-and a set of tags. What you see in the fields is what the file will be called.
+and a set of tags. The form labels them **Date**, **Specification** and
+**Tags**; the specification is the description. What you see in the fields is what the file will be called.
 
 ### Date
 
@@ -41,3 +42,7 @@ Saving renames the document to
 `yyyy-mm-dd--description__tag1_tag2.pdf` and moves it into `Archive/<year>/`.
 The exact rules — character handling, sorting, what makes a name valid — are in
 <doc:FilenameConvention>.
+
+If a document with exactly that name is already filed, the app does not replace
+it: the new one gets `-2` after the description, then `-3`, and so on — see
+<doc:KeepingDocumentsSafe>.

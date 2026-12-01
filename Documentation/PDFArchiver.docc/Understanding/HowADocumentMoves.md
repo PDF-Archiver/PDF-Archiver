@@ -38,7 +38,9 @@ of scans is usually ready by the time you come back to it.
 ### Being filed
 
 Opening a document shows it beside the three fields that become its name. Saving
-renames it and moves it into the archive, into a folder for its year.
+renames it and moves it into the archive, into a folder for its year. If that
+name is already taken, the document gets a number after its description instead
+of replacing the other one.
 
 That is the last automatic step. From then on the document is an ordinary PDF
 with a descriptive name, in a folder you can open anywhere.
@@ -46,7 +48,8 @@ with a descriptive name, in a folder you can open anywhere.
 ### If something goes wrong
 
 An incoming document is written to disk before anything else happens to it, and
-removed only once the finished document is in the untagged folder. If the app is
+removed only once the finished document is in the untagged folder and has been
+checked against the original (<doc:KeepingDocumentsSafe>). If the app is
 interrupted — a crash, a phone call, a device running out of battery — the
 document is picked up again next time. A page of a multi-page scan is never
 stranded on its own.

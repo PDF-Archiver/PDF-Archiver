@@ -19,7 +19,8 @@ while it runs.
 ### Nothing is lost if the app stops
 
 An incoming document is written to disk before anything else happens to it, and
-removed only once the finished PDF exists. If the app is interrupted halfway, the
+removed only once the finished PDF exists and has been checked against the
+original. See <doc:KeepingDocumentsSafe>. If the app is interrupted halfway, the
 document is picked up again next time you open it. The worst case is the same
 document arriving twice; the case that cannot happen is a lost document.
 

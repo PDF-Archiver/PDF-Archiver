@@ -19,8 +19,9 @@ import buttons.
 
 ### 2. Open it in the tagging form
 
-The untagged list shows what is waiting. Opening an entry shows the document
-next to three fields: date, description, tags.
+The **Inbox** tab lists what is waiting. Opening an entry shows the document
+next to three fields: **Date**, **Specification** and **Tags**. The
+specification is the description part of the filename.
 
 If Apple Intelligence is on and the document has readable text, those fields
 arrive filled in — see <doc:TurningOnAppleIntelligence>. The suggestions come
@@ -40,5 +41,6 @@ typed is exactly what a future you will find in Finder.
 
 - <doc:ChoosingWhereDocumentsLive> — iCloud Drive, the app's own container, or a
   folder you pick.
+- <doc:KeepingDocumentsSafe> — what the app protects, and what it leaves to you.
 - <doc:WhyTheFilenameIsTheDatabase> — why the app is built this way, and what it
   buys you.

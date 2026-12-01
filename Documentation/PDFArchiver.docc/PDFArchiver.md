@@ -38,6 +38,7 @@ teaches the app its own vocabulary rather than the other way round.
 - <doc:TaggingADocument>
 - <doc:SearchingTheArchive>
 - <doc:TurningOnAppleIntelligence>
+- <doc:GettingHelp>
 
 ### Reference
 
@@ -49,3 +50,4 @@ teaches the app its own vocabulary rather than the other way round.
 - <doc:WhyTheFilenameIsTheDatabase>
 - <doc:HowADocumentMoves>
 - <doc:HowSuggestionsAreMade>
+- <doc:KeepingDocumentsSafe>

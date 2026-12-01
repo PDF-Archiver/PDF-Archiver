@@ -6,10 +6,14 @@ The four settings that change what happens to a document before you see it.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Automatic OCR for image PDFs | off | Adds a text layer to untagged PDFs that have none |
-| Apple Intelligence | off | Suggests a description and tags |
-| Suggestion cache | on with Apple Intelligence | Computes suggestions ahead of time instead of on open |
-| PDF quality | — | JPEG compression for scanned pages and re-rendered OCR pages |
+| Automatic OCR for Image PDFs | off | Adds a text layer to untagged PDFs that have none |
+| Use Apple Intelligence | on, where available | Suggests a description and tags |
+| Use Cache | TODO(Julian): confirm the default | Computes suggestions ahead of time instead of on open |
+| PDF Quality | 100% - Lossless | Compression for scanned pages and pages converted from images |
+
+Automatic OCR for Image PDFs is under **Advanced** in the settings. Use Apple
+Intelligence and Use Cache are on the **Apple Intelligence** screen, PDF Quality
+on the main settings list.
 
 ### Automatic OCR
 

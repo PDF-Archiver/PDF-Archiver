@@ -8,31 +8,53 @@ PDF Archiver never copies your documents into a private store. It reads and
 writes a folder you can open in Finder, and the choice of folder is the only
 storage decision the app asks you to make.
 
+Open the settings and choose **Storage**. The list shows the options below, and
+a note under it describes the one that is active.
+
 ### iCloud Drive
 
 The default, and the reason the iPhone and the Mac show the same archive without
 the app doing any syncing of its own. Documents live in the app's iCloud Drive
-folder, visible in Files.app and Finder.
+folder, visible in Files.app and Finder. The note reads: *Synchronized - Your
+documents are stored in iCloud Drive. They are available to you on all devices
+with the same iCloud account, e.g. iPhone, iPad and Mac.*
 
-A document that has not been downloaded yet shows as a placeholder; the app
-requests it when you open it.
+A document that has not been downloaded yet shows as a placeholder. Opening it
+asks iCloud to download it; until then it cannot be tagged — see
+<doc:KeepingDocumentsSafe>.
 
-### A folder you pick
+### Folder
 
-On the Mac you can point the app at any folder — an external disk, a NAS mount,
-a folder another sync tool already handles. The app watches it for changes, so
-documents added by other means show up without an import step.
+Choose **Folder** and pick any folder: an external disk, a NAS mount, a folder
+another sync tool already handles. This option is on the Mac and on iPhone and
+iPad. The app watches it for changes, so documents added by other means show up
+without an import step. After you pick one, a **Folder** row shows its name.
+Cancelling the picker keeps your previous choice.
 
-### The app's own container
+The note reads: *Your documents are stored in a folder you choose, e.g. in
+iCloud Drive, on an external drive or in a shared folder. Synchronization is
+handled by the folder's provider.*
 
-On iOS you can also keep the archive inside the app. Nothing leaves the device
-and nothing syncs. This is the right choice if you want the archive to stay on
-one phone, and the wrong one if you ever want it on a second device — moving out
-of the container later means moving the files yourself.
+### Local (iPhone and iPad)
+
+On iOS the archive can also stay inside the app. Nothing leaves the device and
+nothing syncs. This is the right choice if you want the archive to stay on one
+phone, and the wrong one if you ever want it on a second device. The note reads:
+*Not synchronized - your documents are only stored locally in this app. They can
+be transferred via the Finder on a Mac, for example.* The Mac has no such option.
 
 ## Switching later
 
-Changing the location does not migrate anything. The app starts watching the new
-folder; the documents in the old one stay where they are. Move them yourself
-first if you want to take them along — they are ordinary PDFs with ordinary
-names, so a drag in Finder is the whole migration.
+When you pick another option, the app moves the archive for you: the folders for
+each year and the untagged folder go to the new location, and a **Migrating
+documents...** overlay shows while it works. If a year folder already exists
+there, the documents are merged into it.
+
+If some folders cannot be moved, the app still switches to the new location and
+shows an error; the documents it could not move stay at the old location. Move
+them yourself in Finder or Files — they are ordinary PDFs with ordinary names.
+Choosing the option that is already active does nothing.
+
+TODO(Julian): macOS also has an **Observed Folder** row in the general settings
+("PDF Archiver imports new documents from this folder."). Explain how it
+relates to the storage choice.
