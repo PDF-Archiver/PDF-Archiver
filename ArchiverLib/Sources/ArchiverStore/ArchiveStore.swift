@@ -38,7 +38,9 @@ public actor ArchiveStore: Log {
 
     private static let availableProvider: [any FolderProvider.Type] = [ICloudFolderProvider.self, LocalFolderProvider.self]
 
-    private var archiveFolder: URL!
+    private(set) var archiveFolder: URL!
+    /// `true` while a storage switch copies the archive: nothing may write into the old folders.
+    private(set) var isSwitchingStorage = false
     private var untaggedFolders: [URL] = []
     private var providers: [any FolderProvider] = []
     private var folderObservationTasks: [Task<Void, Never>] = []
@@ -51,6 +53,11 @@ public actor ArchiveStore: Log {
     }
 
     public func update(with type: StorageType) async throws {
+        guard !isSwitchingStorage else { throw StorageSwitchError.switchInProgress }
+        // Blocks save, delete and import, and makes a concurrent `update(archiveFolder:)` install nothing.
+        isSwitchingStorage = true
+        updateCount += 1
+
         // Nothing may watch or write into the old folders while documents are copied.
         for provider in providers {
             await provider.stop()
@@ -59,26 +66,50 @@ public actor ArchiveStore: Log {
         folderObservationTasks.forEach { $0.cancel() }
         folderObservationTasks = []
 
+        // Cancelling (also when iOS ends the background time) rolls the copy phase back.
+        let work = Task { try await PathManager.shared.setArchiveUrl(with: type) }
         #if os(iOS)
-        let backgroundTask = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "StorageSwitch") }
-        defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(backgroundTask) } }
+        let backgroundTask = await MainActor.run {
+            let box = BackgroundTaskBox()
+            box.identifier = UIApplication.shared.beginBackgroundTask(withName: "StorageSwitch") {
+                work.cancel()
+                box.end()
+            }
+            return box
+        }
+        #endif
+        let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
+        #if os(iOS)
+        await backgroundTask.end()
         #endif
 
-        do {
-            try await PathManager.shared.setArchiveUrl(with: type)
-        } catch {
-            // The old location stays active: watch it again.
+        isSwitchingStorage = false
+        // On failure the old location stays active: watch it again.
+        switch result {
+        case .success:
+            try await reloadArchiveDocuments()
+
+        case .failure(let error):
             try? await reloadArchiveDocuments()
             throw error
         }
-        try await reloadArchiveDocuments()
+    }
+
+    func setSwitchingStorageForTesting(_ value: Bool) {
+        isSwitchingStorage = value
+    }
+
+    private func ensureNoSwitch() throws {
+        if isSwitchingStorage { throw StorageSwitchError.switchInProgress }
     }
 
     public func getUntaggedUrl() async throws -> URL {
-        try await PathManager.shared.getUntaggedUrl()
+        try ensureNoSwitch()
+        return try await PathManager.shared.getUntaggedUrl()
     }
 
     func update(archiveFolder: URL, untaggedFolders: [URL]) async {
+        guard !isSwitchingStorage else { return }
         updateCount += 1
         let updateID = updateCount
 
@@ -184,6 +215,7 @@ public actor ArchiveStore: Log {
     }
 
     public func save(_ document: Document, shouldUpdatePdfMetadata: Bool) async throws {
+        try ensureNoSwitch()
         let url = document.url
         let filename = Document.createFilename(date: document.date, specification: document.specification, tags: document.tags)
 
@@ -254,6 +286,7 @@ public actor ArchiveStore: Log {
     }
 
     public func delete(url: URL) async throws {
+        try ensureNoSwitch()
         try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         let provider = try await getProvider(for: url)
         try await provider.delete(url: url)
@@ -294,3 +327,16 @@ public actor ArchiveStore: Log {
         return true
     }
 }
+
+#if os(iOS)
+@MainActor
+private final class BackgroundTaskBox {
+    var identifier = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+#endif

@@ -146,6 +146,8 @@ struct StorageMigrationTests {
         guard case .moveFailed(let names, _)? = error else { Issue.record("unexpected \(String(describing: error))"); return }
         #expect(names == ["2023-01-01--b__x.pdf"])
         #expect(!switched)
+        // folders created for the copies are removed again
+        #expect(!exists(newArchive.appending(path: "2022")))
         for (folder, name) in [("2022", "2022-01-01--a__x.pdf"), ("2023", "2023-01-01--b__x.pdf"), ("2024", "2024-01-01--c__x.pdf")] {
             #expect(exists(oldArchive.appending(path: "\(folder)/\(name)")))
             #expect(!exists(newArchive.appending(path: "\(folder)/\(name)")))
@@ -235,6 +237,36 @@ struct StorageMigrationTests {
         #expect(exists(oldArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
     }
 
+    @Test
+    func documentsStillAtTheOldLocationAfterTheSwitchAreReported() throws {
+        try put("2024-01-01--a__x.pdf", in: "2024")
+        let old = oldArchive
+
+        // a tag or rename after the switch writes a newer version into the old folder
+        let remaining = try run(migration(), onSwitch: {
+            try? Data("newer".utf8).write(to: old.appending(path: "2024/2024-01-01--a__y.pdf"))
+        })
+
+        // only what the re-scan finds counts; the late file was not in the run, so it is reported and kept
+        #expect(remaining == 1)
+        #expect(exists(oldArchive.appending(path: "2024/2024-01-01--a__y.pdf")))
+    }
+
+    @Test
+    func anUnreadableHiddenFolderOutsideTheArchiveDoesNotAbortTheWalk() throws {
+        try put("2024-01-01--a__x.pdf", in: "2024")
+        let trash = oldArchive.appending(component: ".Trash")
+        try put("deleted.pdf", in: ".Trash")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: trash.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: trash.path) }
+
+        try migration().preflight(archive: oldArchive)
+        try run(migration())
+
+        #expect(exists(newArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+        #expect(!exists(newArchive.appending(path: ".Trash")))
+    }
+
     // MARK: Same folder under another URL
 
     @Test
@@ -271,9 +303,21 @@ struct StorageMigrationTests {
 
     // MARK: PathManager
 
-    private func pathManager(current: StorageType?) -> (PathManager, Shared<StorageType?>) {
+    private func pathManager(current: StorageType?, prepareTarget: @escaping @Sendable (StorageType) throws -> Void = { _ in }) -> (PathManager, Shared<StorageType?>) {
         let storage = Shared<StorageType?>(value: current)
-        return (PathManager(archivePathType: storage), storage)
+        return (PathManager(archivePathType: storage, prepareTarget: prepareTarget), storage)
+    }
+
+    @Test
+    func aTargetThatCannotBeStoredIsRefusedBeforeAnythingIsCopied() async throws {
+        let document = try put("2024-01-01--a__x.pdf", in: "2024")
+        let (manager, storage) = pathManager(current: .local(oldArchive), prepareTarget: { _ in throw CocoaError(.fileWriteNoPermission) })
+
+        await #expect(throws: CocoaError.self) { try await manager.setArchiveUrl(with: .local(newArchive)) }
+
+        #expect(storage.wrappedValue == .local(oldArchive))
+        #expect(exists(document))
+        #expect(!exists(newArchive.appending(path: "2024")))
     }
 
     @Test

@@ -46,14 +46,18 @@ actor PathManager: Log {
     @Shared private(set) var archivePathType: StorageType?
 
     private let fileManager = FileManager.default
+    /// Runs before anything is copied: a path that cannot be stored must not lead to deleted sources.
+    private let prepareTarget: @Sendable (StorageType) throws -> Void
 
     private init() {
         _archivePathType = Shared(.archivePathType)
+        prepareTarget = ensureStorableAsArchive
     }
 
     /// Tests pass their own storage so the persisted setting stays untouched.
-    init(archivePathType: Shared<StorageType?>) {
+    init(archivePathType: Shared<StorageType?>, prepareTarget: @escaping @Sendable (StorageType) throws -> Void = ensureStorableAsArchive) {
         _archivePathType = archivePathType
+        self.prepareTarget = prepareTarget
     }
 
     func getArchiveUrl() throws -> URL {
@@ -93,11 +97,13 @@ actor PathManager: Log {
         // The old archive stays active unless every document is verified at the new location.
         let migration = StorageMigration()
         try migration.preflight(archive: oldArchiveUrl)
+        try fileManager.createFolderIfNotExists(newArchiveUrl)
+        try prepareTarget(type)
         let leftover = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
             self.$archivePathType.withLock { $0 = type }
         }
         if leftover > 0 {
-            NotificationCenter.default.postAlert(StorageSwitchError.sourcesNotRemoved(count: leftover))
+            NotificationCenter.default.postAlert(StorageSwitchError.documentsRemainAtOldLocation(count: leftover))
         }
     }
 }

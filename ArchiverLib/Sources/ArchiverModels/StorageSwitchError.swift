@@ -17,15 +17,20 @@ public enum StorageSwitchError: Error, Equatable {
     case sameOrNestedLocation
     /// The current custom folder cannot be reached, e.g. its drive is not connected.
     case sourceUnreachable
-    /// The switch is done, but these documents could not be deleted at the old location and remain there as duplicates.
-    case sourcesNotRemoved(count: Int)
+    /// The switch is done, but these documents are still at the old location; they may be newer than their copies.
+    case documentsRemainAtOldLocation(count: Int)
+    /// Saving, deleting or importing is paused while a switch runs.
+    case switchInProgress
 }
 
 extension StorageSwitchError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .sourcesNotRemoved:
+        case .documentsRemainAtOldLocation:
             String(localized: "The storage location was changed", bundle: #bundle)
+
+        case .switchInProgress:
+            String(localized: "The storage location is being changed", bundle: #bundle)
 
         default:
             String(localized: "The storage location was not changed", bundle: #bundle)
@@ -59,8 +64,11 @@ extension StorageSwitchError: LocalizedError {
         case .sourceUnreachable:
             return String(localized: "The current archive folder cannot be reached. Is its drive connected?", bundle: #bundle)
 
-        case .sourcesNotRemoved(let count):
-            return String(localized: "Documents left at the old location: \(count)", bundle: #bundle)
+        case .documentsRemainAtOldLocation(let count):
+            return String(localized: "Documents remaining at the old location: \(count)", bundle: #bundle)
+
+        case .switchInProgress:
+            return String(localized: "Documents cannot be changed or imported until the switch has finished.", bundle: #bundle)
         }
     }
 
@@ -81,8 +89,11 @@ extension StorageSwitchError: LocalizedError {
         case .sourceUnreachable:
             return String(localized: "Connect the drive or choose another location in the Settings first.", bundle: #bundle)
 
-        case .sourcesNotRemoved:
-            return String(localized: "All documents were copied and verified. The remaining copies at the old location can be deleted there manually.", bundle: #bundle)
+        case .documentsRemainAtOldLocation:
+            return String(localized: "Check these documents and move them into the archive before you delete anything at the old location.", bundle: #bundle)
+
+        case .switchInProgress:
+            return String(localized: "Please try again in a moment.", bundle: #bundle)
         }
     }
 }

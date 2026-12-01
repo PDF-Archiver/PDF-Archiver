@@ -81,4 +81,22 @@ struct ArchiveStoreSaveSafetyTests {
         }
         #expect(FileManager.default.fileExists(atPath: placeholder.path))
     }
+
+    @Test(.timeLimit(.minutes(1)))
+    func nothingWritesIntoTheArchiveWhileAStorageSwitchRuns() async throws {
+        let store = await makeStore()
+        let file = untagged.appending(component: "first.pdf")
+        try Data("first".utf8).write(to: file)
+        await store.setSwitchingStorageForTesting(true)
+
+        await #expect(throws: StorageSwitchError.switchInProgress) { try await store.save(document(at: file), shouldUpdatePdfMetadata: false) }
+        await #expect(throws: StorageSwitchError.switchInProgress) { try await store.delete(url: file) }
+        await #expect(throws: StorageSwitchError.switchInProgress) { _ = try await store.getUntaggedUrl() }
+        #expect(FileManager.default.fileExists(atPath: file.path))
+
+        // a concurrent update must not reinstall providers for another folder
+        let before = await store.archiveFolder
+        await store.update(archiveFolder: archiveFolder.appending(component: "Other"), untaggedFolders: [])
+        #expect(await store.archiveFolder == before)
+    }
 }

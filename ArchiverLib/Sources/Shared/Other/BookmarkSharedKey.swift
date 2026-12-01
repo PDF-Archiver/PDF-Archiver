@@ -155,7 +155,7 @@ nonisolated enum SecurityScopedBookmark: Log {
         }
     }
 
-    private static func make(for url: URL) throws -> Data {
+    static func make(for url: URL) throws -> Data {
         #if os(macOS)
         return try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
         #else
@@ -168,5 +168,14 @@ nonisolated enum SecurityScopedBookmark: Log {
         }
         return try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
         #endif
+    }
+}
+
+/// Throws when the storage location cannot be stored for the next launch.
+///
+/// A switch checks this before it copies anything: otherwise the sources could be deleted while the stored path still points at the old location.
+public func ensureStorableAsArchive(_ type: StorageType) throws {
+    if case .local(let url) = type {
+        _ = try SecurityScopedBookmark.make(for: url)
     }
 }
