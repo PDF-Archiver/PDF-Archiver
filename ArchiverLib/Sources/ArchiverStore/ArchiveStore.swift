@@ -173,17 +173,37 @@ public actor ArchiveStore: Log {
         let documentProvider = try await getProvider(for: url)
         let archiveProvider = try await getProvider(for: archiveFolder)
 
-        // check, if this path already exists ... create it
-        let newFilepath = archiveFolder
+        let isCrossProviderMove = await archiveProvider.baseUrl != documentProvider.baseUrl
+        let writesMetadata = shouldUpdatePdfMetadata && !document.tags.isEmpty
+        if isCrossProviderMove {
+            // Copy, then delete the source: a conflict version would be dropped with it.
+            try DocumentSafety.ensureRewritable(url)
+        } else {
+            if writesMetadata {
+                try DocumentSafety.ensureRewritable(url)
+            } else {
+                try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
+            }
+        }
+
+        // Never replace another document: a taken name gets a numeric suffix instead.
+        let wantedFilepath = archiveFolder
             .appendingPathComponent(foldername)
             .appendingPathComponent(filename)
+        let newFilepath = wantedFilepath.resolvingSymlinksInPath() == url.resolvingSymlinksInPath()
+            ? wantedFilepath
+            : DocumentSafety.collisionFree(wantedFilepath, exists: ArchiveIndexer.fileOrPlaceholderExists)
 
-        if await archiveProvider.baseUrl == documentProvider.baseUrl {
+        if !isCrossProviderMove {
             try await archiveProvider.rename(from: url, to: newFilepath)
         } else {
             let documentData = try await documentProvider.fetch(url: url)
             try await archiveProvider.save(data: documentData, at: newFilepath)
-            try await documentProvider.delete(url: url)
+            // The original goes only after the copy was read back and matches.
+            try DocumentSafety.verifyCopy(of: documentData, at: newFilepath)
+            if !SafetySwitch.keepOriginals {
+                try await documentProvider.delete(url: url)
+            }
         }
 
         // save file tags
@@ -197,7 +217,13 @@ public actor ArchiveStore: Log {
                 attributes[PDFDocumentAttribute.keywordsAttribute] = tags
                 pdfDocument.documentAttributes = attributes
 
-                pdfDocument.write(to: newFilepath)
+                // `write(to:)` streams into the file itself; a crash would leave the document truncated.
+                do {
+                    guard let data = pdfDocument.dataRepresentation() else { throw DocumentSafetyError.copyVerificationFailed }
+                    try data.write(to: newFilepath, options: .atomic)
+                } catch {
+                    Logger.archiveStore.error("Failed to write PDF metadata", metadata: ["error": "\(LogRedact.describe(error))"])
+                }
             }
 
             // write finder tags
@@ -206,6 +232,7 @@ public actor ArchiveStore: Log {
     }
 
     public func delete(url: URL) async throws {
+        try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         let provider = try await getProvider(for: url)
         try await provider.delete(url: url)
     }
