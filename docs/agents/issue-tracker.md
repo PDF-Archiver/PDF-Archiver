@@ -1,6 +1,6 @@
-# Issue tracker: GitHub, specs in the vault
+# Issue tracker: GitHub
 
-Tickets for this repo live as GitHub issues; use the `gh` CLI for them. Specs do not: a spec is a note in the Obsidian vault at `~/KnowledgeBase/Resources/PDF Archiver/spec/` (decided 2026-10-18).
+Issues and specs for this repo live as GitHub issues; use the `gh` CLI for all operations. A spec is an issue labelled `spec`. The tickets cut from it are local only: files under `.tickets/<spec-number>/` (git-ignored), thrown away once the spec is implemented.
 
 ## Conventions
 
@@ -28,21 +28,20 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 ## When a skill says "publish to the issue tracker"
 
-- **A spec** (`/to-spec`): write it to the vault, never as an issue. Rules under **Specs** below.
-- **A ticket** (`/to-tickets`, `/triage`, `/wayfinder`): create a GitHub issue. A ticket cut from a spec starts its body with `Spec: ~/KnowledgeBase/Resources/PDF Archiver/spec/<file>.md`.
+- **A spec** (`/to-spec`): create an issue labelled `spec`, not `ready-for-agent`. Rules under **Specs** below.
+- **A ticket cut from a spec** (`/to-tickets`): write a local file `.tickets/<spec-number>/<nn>-<slug>.md`, not a GitHub issue. Keep the `ready-for-agent` label as a line in the file. Never create a GitHub sub-issue for it.
+- **Any other ticket** (`/triage`, `/wayfinder`): create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 
-Run `gh issue view <number> --comments`. If the body starts with a `Spec:` line, read that vault note too; it is the source of the ticket.
+A spec ticket is a file under `.tickets/<spec-number>/`; read it and the spec issue it names (`gh issue view <spec-number> --comments`). Any other ticket: `gh issue view <number> --comments`.
 
 ## Specs
 
-- **Path and name:** `~/KnowledgeBase/Resources/PDF Archiver/spec/<topic>--<short-claim>.md`, kebab-case, at most 50 characters. Read `~/KnowledgeBase/CLAUDE.md` before the first write.
-- **Frontmatter:** `type: task`, `tags: [spec]`, `project: "[[PDF Archiver]]"`, `status: Offen`. The vault's `Tasks.base` lists every spec whose status is not `Erledigt`; keep those two German values, the view filters on them.
-- **Body:** English. A TL;DR callout, then the `/to-spec` template's sections as it ships them (Problem Statement, Solution, User Stories, Implementation Decisions, Testing Decisions, Out of Scope, Further Notes), then `## Related` with at least one wikilink. Add the spec to the "Specs" list in the vault hub.
-- **Label:** none on the spec; `ready-for-agent` goes on the tickets cut from it.
-- **Done:** once the last ticket closes, set `status: Erledigt`. An implementation decision that is hard to reverse and binds code beyond the feature becomes an ADR in the sibling `adr/` folder, linked under Related; the spec itself is never an ADR.
-- **No vault on this machine** (cloud session, CI): say so and stop. Never write the spec into the repo or into an issue instead.
+- **Title and label:** `Spec: <feature>`, label `spec`. Create the label once per repo if it is missing: `gh label create spec --description "Feature spec; its tickets are sub-issues"`.
+- **Body:** English, the `/to-spec` template's sections as it ships them (Problem Statement, Solution, User Stories, Implementation Decisions, Testing Decisions, Out of Scope, Further Notes).
+- **Tickets:** every ticket cut from the spec is a local file in `.tickets/<spec-number>/`, never a GitHub issue; `ready-for-agent` goes on the tickets, never on the spec.
+- **Done:** once the last ticket is implemented, delete `.tickets/<spec-number>/` and close the spec issue. An implementation decision that is hard to reverse and binds code beyond the feature becomes an ADR in the vault at `~/KnowledgeBase/Resources/PDF Archiver/adr/`, linked in a comment on the spec; the spec itself is never an ADR.
 
 ## Wayfinding operations
 

@@ -14,6 +14,9 @@ import Shared
 import SQLiteData
 import SwiftUI
 import TipKit
+#if os(iOS)
+import UIKit
+#endif
 
 @Reducer
 struct AppFeature {
@@ -40,6 +43,18 @@ struct AppFeature {
         var showScanButton: Bool {
             selectedTab == .search && archiveList.documentDetails == nil && !archiveList.isSearching
         }
+        /// The one archive tab that renders the list. All of them share the `archiveList` store, and
+        /// every rendered copy would push its own document page and form for it.
+        var archiveListTab: Tab {
+            switch selectedTab {
+            case .sectionTags, .sectionYears:
+                return selectedTab
+
+            default:
+                return .search
+            }
+        }
+
         var isShowingDocument: Bool {
             switch selectedTab {
             case .search, .sectionTags, .sectionYears:
@@ -60,11 +75,14 @@ struct AppFeature {
         #if os(iOS)
         var closesSettingsDestinationOnReturn = false
         #endif
+
+        var crashReportOffer = CrashReportOffer.State()
     }
 
     enum Action: BindableAction {
         case binding(BindingAction<State>)
         case archiveList(ArchiveList.Action)
+        case crashReportOffer(CrashReportOffer.Action)
         case inboxChanged([Document])
         case onLongBackgroundTask
         case onScenePhaseChanged(old: ScenePhase, new: ScenePhase)
@@ -102,6 +120,9 @@ struct AppFeature {
         }
         Scope(\.settings, action: \.settings) {
             Settings()
+        }
+        Scope(\.crashReportOffer, action: \.crashReportOffer) {
+            CrashReportOffer()
         }
 
         // ... second, run AppFeature reducer, if we need to interact (from an AppFeature domain point of view) with it
@@ -181,6 +202,9 @@ struct AppFeature {
                 }
 
             case .binding:
+                return .none
+
+            case .crashReportOffer:
                 return .none
 
             case .inboxChanged(let inbox):
@@ -305,12 +329,15 @@ struct AppFeature {
                 return .merge(
                     premiumEffect,
                     .run { _ in
-                        await withThrowingTaskGroup(of: Void.self) { group in
+                        await withTaskGroup(of: Void.self) { group in
                             group.addTask(priority: .background) {
                                 await documentProcessor.processStagedFiles()
                             }
                             group.addTask(priority: .medium) {
-                                try await archiveStore.reloadDocuments()
+                                // Reported here: nothing awaits the children, so a thrown error would vanish.
+                                await withErrorReporting {
+                                    try await archiveStore.reloadDocuments()
+                                }
                             }
                         }
                     }
@@ -416,19 +443,25 @@ struct AppView: View {
     var body: some View {
         TabView(selection: $store.selectedTab) {
             #if os(iOS)
-            Tab(value: AppFeature.State.Tab.search, role: .search) {
-                archiveList
-                    .modifier(ScanButtonModifier(showButton: store.showScanButton, currentTip: store.tutorialShown ? tips.currentTip : nil))
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Tab(value: AppFeature.State.Tab.search, role: .search) {
+                    iOSArchiveTabContent
+                }
+            } else {
+                // The search role keeps the sidebar focused on iPadOS with a minimized keyboard, so text fields can't be tapped.
+                Tab(String(localized: "Archive", bundle: #bundle), systemImage: "magnifyingglass", value: AppFeature.State.Tab.search) {
+                    iOSArchiveTabContent
+                }
             }
             #else
             if #available(macOS 26, *) {
                 Tab(value: AppFeature.State.Tab.search, role: .search) {
-                    archiveList
+                    archiveList(in: .search)
                 }
             } else {
                 // old fallback solution
                 Tab(String(localized: "Archive", bundle: #bundle), systemImage: "magnifyingglass", value: AppFeature.State.Tab.search) {
-                    archiveList
+                    archiveList(in: .search)
                 }
             }
             #endif
@@ -451,7 +484,7 @@ struct AppView: View {
             TabSection(String(localized: "Tags", bundle: #bundle)) {
                 ForEach(store.projection.topTags, id: \.self) { tag in
                     Tab(tag, systemImage: "tag", value: AppFeature.State.Tab.sectionTags(tag)) {
-                        archiveList
+                        archiveList(in: .sectionTags(tag))
                     }
                 }
             }
@@ -461,7 +494,7 @@ struct AppView: View {
             TabSection("\(String(localized: "Years", bundle: #bundle))") {
                 ForEach(store.projection.taggedYears, id: \.self) { year in
                     Tab("\(year, format: .number.grouping(.never))", systemImage: "calendar", value: AppFeature.State.Tab.sectionYears(year)) {
-                        archiveList
+                        archiveList(in: .sectionYears(year))
                     }
                 }
             }
@@ -490,6 +523,7 @@ struct AppView: View {
             #endif
         }
         .modifier(AlertDataModelProvider())
+        .crashReportOffer(store: store.scope(\.crashReportOffer, action: \.crashReportOffer))
         .sheet(isPresented: Binding(store.$tutorialShown).flipped) {
             OnboardingView(isPresented: Binding(store.$tutorialShown).flipped)
                 #if os(macOS)
@@ -510,13 +544,25 @@ struct AppView: View {
         }
     }
 
-    private var archiveList: some View {
-        NavigationStack {
-            ArchiveListView(store: store.scope(\.archiveList, action: \.archiveList))
-                .navigationTitle(Text("Archive", bundle: #bundle))
-                .toolbar {
-                    loadingIndicator
-                }
+    #if os(iOS)
+    private var iOSArchiveTabContent: some View {
+        archiveList(in: .search)
+            .modifier(ScanButtonModifier(showButton: store.showScanButton, currentTip: store.tutorialShown ? tips.currentTip : nil))
+    }
+    #endif
+
+    /// iPadOS lays out the hidden Tags and Years tabs when the keyboard first appears. A form there
+    /// shares the store's focus binding and clears the focus of the tapped text field.
+    @ViewBuilder
+    private func archiveList(in tab: AppFeature.State.Tab) -> some View {
+        if store.archiveListTab == tab {
+            NavigationStack {
+                ArchiveListView(store: store.scope(\.archiveList, action: \.archiveList))
+                    .navigationTitle(Text("Archive", bundle: #bundle))
+                    .toolbar {
+                        loadingIndicator
+                    }
+            }
         }
     }
 
