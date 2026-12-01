@@ -382,7 +382,11 @@ public actor DocumentProcessor {
 
             // Delete-after-success: only now the staged originals may go away.
             for url in batch.sourceUrls {
-                try? FileManager.default.removeItem(at: url)
+                if config.keepOriginals {
+                    Self.retain(url)
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
                 inFlight.remove(url.resolvingSymlinksInPath())
             }
 
@@ -429,6 +433,13 @@ public actor DocumentProcessor {
         let filename = await FilenameGenerator.filename(reusing: nil)
         let documentUrl = try uniqueDestination(for: filename, in: config.destinationFolder)
         try document.writeAtomically(to: documentUrl)
+        // The staged page images are deleted next, so the result must be readable and complete first.
+        do {
+            try verifyReadable(documentUrl, pageCount: document.pageCount)
+        } catch {
+            try? FileManager.default.removeItem(at: documentUrl)
+            throw error
+        }
         return documentUrl
     }
 
@@ -437,12 +448,46 @@ public actor DocumentProcessor {
         // Validate only - the file is moved as-is, without re-encoding it
         // through PDFKit. Text layers for image-only PDFs are added later by
         // the untagged processing.
-        guard PDFDocument(url: url) != nil else { throw ProcessingError.invalidPdf }
+        guard let source = PDFDocument(url: url) else { throw ProcessingError.invalidPdf }
 
         let filename = await FilenameGenerator.filename(reusing: url.lastPathComponent)
         let documentUrl = try uniqueDestination(for: filename, in: config.destinationFolder)
-        try FileManager.default.moveItem(at: url, to: documentUrl)
+        try copyVerified(from: url, to: documentUrl, pageCount: source.pageCount)
         return documentUrl
+    }
+
+    /// Copies via a hidden temp file (no `.pdf` extension, so no watcher sees it) and renames it into
+    /// place only once its bytes match the source. The caller deletes the source afterwards.
+    static func copyVerified(from source: URL, to destination: URL, pageCount: Int) throws {
+        let temp = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
+        do {
+            try FileManager.default.copyItem(at: source, to: temp)
+            guard FileManager.default.contentsEqual(atPath: source.path, andPath: temp.path) else {
+                throw ProcessingError.copyVerificationFailed
+            }
+            try verifyReadable(temp, pageCount: pageCount)
+            try FileManager.default.moveItem(at: temp, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw error
+        }
+    }
+
+    static func verifyReadable(_ url: URL, pageCount: Int) throws {
+        guard let reread = PDFDocument(url: url), reread.pageCount == pageCount, pageCount > 0 else {
+            throw ProcessingError.copyVerificationFailed
+        }
+    }
+
+    /// Moves a staged original into `Retained/` next to it; only the top level is ever re-imported.
+    private static func retain(_ url: URL) {
+        let folder = url.deletingLastPathComponent().appendingPathComponent("Retained", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: url, to: FileManager.default.uniqueFileURL(for: url.lastPathComponent, in: folder))
+        } catch {
+            Logger.documentProcessor.error("Could not retain original", metadata: ["error": "\(LogRedact.describe(error))"])
+        }
     }
 
     /// Add an OCR text layer to the PDF at `url`.
@@ -543,6 +588,7 @@ public actor DocumentProcessor {
         case invalidPdf
         case noPagesRendered
         case pageEncodingFailed
+        case copyVerificationFailed
 
         var logDescription: String { "\(self)" }
     }

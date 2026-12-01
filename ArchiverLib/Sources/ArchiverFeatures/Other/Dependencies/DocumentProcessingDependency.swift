@@ -63,7 +63,8 @@ extension DocumentProcessingDependency: DependencyKey {
         return ProcessingConfig(destinationFolder: destinationFolder,
                                 pdfQuality: pdfQuality,
                                 processedMarker: "PDF Archiver",
-                                ocrEngineVersion: 2)
+                                ocrEngineVersion: 2,
+                                keepOriginals: SafetySwitch.keepOriginals)
     }
 
     static let liveValue = DocumentProcessingDependency(

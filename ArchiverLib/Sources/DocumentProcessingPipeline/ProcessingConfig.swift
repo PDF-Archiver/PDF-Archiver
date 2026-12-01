@@ -36,7 +36,12 @@ public struct ProcessingConfig: Sendable {
     /// this value.
     public var ocrEngineVersion: Int
 
-    public init(destinationFolder: URL, pdfQuality: PDFQuality, processedMarker: String, ocrEngineVersion: Int = 2) {
+    /// Kill switch: keep staged originals in a `Retained` subfolder instead of deleting them after a
+    /// successful import (see ``SafetySwitch``).
+    public var keepOriginals: Bool
+
+    public init(destinationFolder: URL, pdfQuality: PDFQuality, processedMarker: String, ocrEngineVersion: Int = 2, keepOriginals: Bool = false) {
+        self.keepOriginals = keepOriginals
         self.destinationFolder = destinationFolder
         self.pdfQuality = pdfQuality
         self.processedMarker = processedMarker
