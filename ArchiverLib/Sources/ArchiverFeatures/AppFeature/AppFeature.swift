@@ -159,6 +159,7 @@ struct AppFeature {
                         do {
                             try await archiveStore.saveDocument(document, shouldUpdatePdfMetadata)
                         } catch {
+                            await Self.report(error, for: document.url, archiveStore: archiveStore)
                             Logger.app.error("Failed to save document", metadata: [
                                 "documentId": "\(document.id)",
                                 "error": "\(LogRedact.describe(error))"
@@ -401,11 +402,22 @@ struct AppFeature {
             do {
                 try await archiveStore.deleteDocumentAt(document.url)
             } catch {
+                await Self.report(error, for: document.url, archiveStore: archiveStore)
                 Logger.app.error("Failed to delete document", metadata: [
                     "documentId": "\(document.id)",
                     "error": "\(LogRedact.describe(error))"
                 ])
             }
+        }
+    }
+
+    /// Tells the user why a document was left untouched; an incomplete iCloud document is fetched meanwhile.
+    private static func report(_ error: any Error, for url: URL, archiveStore: ArchiveStoreDependency) async {
+        if let safetyError = error as? DocumentSafetyError {
+            if safetyError == .notFullyDownloaded {
+                try? await archiveStore.startDownloadOf(url)
+            }
+            NotificationCenter.default.postAlert(safetyError)
         }
     }
 
