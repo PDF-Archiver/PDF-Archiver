@@ -59,12 +59,9 @@ What is locked depends on what you try:
 | Copy between storages | locked | locked | locked |
 | Rename or delete | locked | allowed | allowed |
 
-Automatic OCR leaves such documents alone as well and tries again later.
-
-TODO(Julian): the release plan says documents with iCloud conflicts are locked
-for deleting, but the merged code only checks for conflicts before a write (tag,
-copy, OCR). Confirm whether the table above is the intended behaviour, and
-whether renaming while a conflict exists should be blocked too.
+Automatic OCR leaves such documents alone as well and tries again later. Only
+changes that write to the file check for conflicts; renaming or deleting does
+not.
 
 ### The app does not replace a backup
 
@@ -77,20 +74,8 @@ archive regularly and don't discard paper originals too soon.**).
 
 - Back up the archive folder regularly, for example with Time Machine or another
   backup tool. Because it is a folder of ordinary PDFs, any backup tool works.
-- Keep paper originals until you are sure the PDF is complete and readable, and
-  longer for documents that you must keep by law.
-
-TODO(Julian): name a keeping period for paper originals if you want the manual to
-give one; the app only says "not too soon".
-
-### Keeping originals after import
-
-A hidden setting makes an import leave its source untouched: staged files move
-to a `RetainedOriginals` folder in the app's support folder, and a document
-moved between storages stays at its source. It is meant for support cases, so
-this manual does not describe how to switch it on.
-
-TODO(Julian): decide whether to document the `keepOriginalsAfterImport` switch.
+- Keep a paper original until you have checked the scanned document in the
+  archive, and longer when the law or a contract requires the paper.
 
 ## Topics
 

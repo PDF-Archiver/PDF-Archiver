@@ -55,6 +55,10 @@ shows an error; the documents it could not move stay at the old location. Move
 them yourself in Finder or Files — they are ordinary PDFs with ordinary names.
 Choosing the option that is already active does nothing.
 
-TODO(Julian): macOS also has an **Observed Folder** row in the general settings
-("PDF Archiver imports new documents from this folder."). Explain how it
-relates to the storage choice.
+### Observed Folder (Mac)
+
+On the Mac the general settings also have an **Observed Folder** ("PDF Archiver
+imports new documents from this folder."). It is an extra untagged folder: the app
+watches it alongside the storage location, and its documents show up in the
+Inbox. It does not replace the storage choice, and switching storage does not
+move it.
