@@ -13,7 +13,7 @@ The four settings that change what happens to a document before you see it.
 
 Automatic OCR for Image PDFs is under **Advanced** in the settings. Use Apple
 Intelligence and Use Cache are on the **Apple Intelligence** screen, PDF Quality
-on the main settings list.
+on the main settings list on iPhone and iPad and in the **General** pane on the Mac.
 
 ### Automatic OCR
 
@@ -31,9 +31,10 @@ again.
 
 ### PDF quality
 
-Applies where pages are rendered: scanned pages, and pages rewritten to carry an
-OCR text layer. A PDF that arrives as a PDF and needs no text layer is moved
-untouched, so this setting never degrades a document that was already fine.
+Applies where pages are rendered: scanned pages, images converted to PDF, and
+pages of an image PDF that are rendered again to carry an OCR text layer. A PDF
+that arrives as a PDF is copied unchanged on import; this setting applies when
+pages are rendered.
 
 ### Background processing
 

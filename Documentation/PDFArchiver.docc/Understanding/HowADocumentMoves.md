@@ -13,10 +13,10 @@ happens on its own.
 However a document comes in — camera, drag and drop, share sheet, or a scanner
 writing straight into the folder — it ends up in the untagged folder with a
 placeholder name. Images become PDFs on the way. A document that is already a
-PDF is moved as it is, without being re-encoded, so nothing about it changes.
+PDF is imported as it is, without being re-encoded, so nothing about it changes on import.
 
-Imports happen one at a time. A long scan does not slow down a file you drop
-while it runs; it just waits its turn.
+Imports run one after another; a file you drop during a long scan waits until the
+scan is done.
 
 ### Waiting to be filed
 
@@ -40,19 +40,13 @@ of scans is usually ready by the time you come back to it.
 Opening a document shows it beside the three fields that become its name. Saving
 renames it and moves it into the archive, into a folder for its year. If that
 name is already taken, the document gets a number after its description instead
-of replacing the other one.
+of replacing the other one. Unless you switch it off in **Advanced**, the tags
+are also written into the PDF's keywords and as Finder tags.
 
 That is the last automatic step. From then on the document is an ordinary PDF
 with a descriptive name, in a folder you can open anywhere.
 
 ### If something goes wrong
 
-An incoming document is written to disk before anything else happens to it, and
-removed only once the finished document is in the untagged folder and has been
-checked against the original (<doc:KeepingDocumentsSafe>). If the app is
-interrupted — a crash, a phone call, a device running out of battery — the
-document is picked up again next time. A page of a multi-page scan is never
-stranded on its own.
-
-The one thing that can happen is the same document arriving twice. Nothing is
-ever lost.
+If an import is interrupted, the same document can arrive twice. Keep a backup
+anyway (<doc:KeepingDocumentsSafe>).

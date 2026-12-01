@@ -4,9 +4,9 @@ What the app does to avoid losing a document, and what it leaves to you.
 
 ## Overview
 
-PDF Archiver treats every document as something it must not lose. A few rules
-hold on every route in and out of the archive. They protect against the app
-making a mistake; they do not protect against a lost phone or a dead disk.
+A few rules apply when a document is imported, filed or changed. They protect
+against the app making a mistake; they do not protect against a lost phone, a
+dead disk or a deletion that iCloud synchronizes.
 
 ### Originals are deleted only after the copy is verified
 
@@ -16,15 +16,17 @@ page count — and only then deletes the original it was handed. An imported ima
 is converted to a PDF the same way: the PDF is written, opened again and counted,
 and only then are the staged images removed.
 
-The same check applies when you switch the storage location and documents are
-copied between storages. If the check fails, the copy is removed and the original
-stays. The alert reads **The copy of the document could not be verified**, with
+The same check applies when you file a document from the Observed Folder on the
+Mac into an archive on another storage. If the check fails, the copy is removed
+and the original stays. The alert reads **The copy of the document could not be verified**, with
 the message **The original was kept. Please try again.**
 
-An interrupted import therefore leaves the original in place and picks it up
-again on the next start. The worst case is the same document arriving twice.
+Switching the storage location in the settings works differently: the app moves
+the folders as they are, without this check, and skips documents that are not
+downloaded. Before you switch, back up the archive and make sure every document
+is downloaded.
 
-### A name is never overwritten
+### A filed document is not replaced by another with the same name
 
 Two documents can end up with the same date, description and tags. Saving the
 second one does not replace the first. The app puts a number after the
@@ -56,7 +58,7 @@ What is locked depends on what you try:
 | Action | Not downloaded | Older version on the device | iCloud conflict |
 |---|---|---|---|
 | Tag a document (writes metadata) | locked | locked | locked |
-| Copy between storages | locked | locked | locked |
+| File from the Observed Folder into another storage | locked | locked | locked |
 | Rename or delete | locked | allowed | allowed |
 
 Automatic OCR leaves such documents alone as well and tries again later. Only

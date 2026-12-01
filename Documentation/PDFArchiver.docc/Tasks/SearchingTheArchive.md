@@ -1,6 +1,6 @@
 # Searching the archive
 
-Searching filenames, not file contents.
+Filenames are searched for free; document text needs Premium.
 
 ## Overview
 
@@ -8,10 +8,16 @@ Search matches the parts of the filename: the description and the tags. Typing
 `eon` finds `2024-03-11--stromabrechnung-eon__rechnung_strom.pdf`; so does
 `strom`, because it is a tag.
 
-This is narrower than a full-text search and deliberately so. A full-text index
-would have to be built, kept up to date, and rebuilt whenever the archive is
-opened somewhere new. Filenames need none of that, and they are the part you
-chose on purpose — the words you decided this document should be found by.
+With Premium, search also looks inside the documents (**Search inside PDFs**).
+Without it the app says **Searching inside documents requires Premium.**
+
+### The search index
+
+To make search fast the app keeps a search index. It is built from the files and
+can be rebuilt from them, so the files stay the only source of truth. In the
+settings, the **Search Index** screen shows its state and offers **Rebuild Search
+Index**. **Download All Documents for Search** also downloads documents that are
+only in iCloud so that their text can be searched; it needs Premium.
 
 ### Why tags carry the weight
 

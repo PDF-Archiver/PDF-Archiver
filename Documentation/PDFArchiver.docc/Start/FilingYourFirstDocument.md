@@ -5,7 +5,8 @@ From a piece of paper to a named PDF in the archive.
 ## Overview
 
 The app has two folders: an **untagged** one where everything arrives, and the
-**archive**, where documents live under their final name in a folder per year.
+**archive**, where documents live under their final name in a folder per year
+(`<archive folder>/<year>/`).
 Filing a document is the step between the two, and it is always the same step —
 give it a date, a description and tags.
 
@@ -13,7 +14,7 @@ give it a date, a description and tags.
 
 Scan it with the camera, drop a PDF onto the window, or share it from another
 app. Anything that arrives lands in the untagged folder with a placeholder name.
-A document dropped straight into that folder by a desktop scanner or Files.app
+A document dropped straight into that folder by a desktop scanner or the Files app
 counts too; the app watches the folder rather than requiring you to use its
 import buttons.
 
@@ -33,11 +34,12 @@ gets those words back, not generic ones.
 The suggestions are a starting point and will not always be right. Fix the
 fields and save.
 
-Saving renames the file and moves it into `Archive/<year>/`. Nothing else
-happens — there is no database write, because the name *is* the record. What you
-typed is exactly what a future you will find in Finder.
+Saving renames the file, moves it into the folder for its year, and writes the
+tags into the PDF's keywords and as Finder tags (switch this off in
+**Advanced**). The name is the record; what you typed is what a future you will
+find in Finder.
 
-## What to do next
+### What to do next
 
 - <doc:ChoosingWhereDocumentsLive> — iCloud Drive, the app's own container, or a
   folder you pick.

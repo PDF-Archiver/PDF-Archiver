@@ -10,8 +10,8 @@ for you, with a diagnostics report attached.
 ### Asking for support
 
 On iPhone and iPad open the settings (**Preferences & More**) and choose
-**Contact & Help** in the **About** section. On the Mac it is under **Support**
-in the **About** pane of the settings. A dialog titled **Request
+**Contact & Help** in the **About** section. On the Mac open the **About** pane
+of the settings and choose **Contact & Help** in the **Support** section. A dialog titled **Request
 Support?** explains that the report does not include file names or document
 contents, only the information needed to diagnose the problem. You choose:
 
@@ -21,7 +21,9 @@ contents, only the information needed to diagnose the problem. You choose:
 
 The mail opens in your mail app for you to read and edit before you send it. On
 an iPhone or iPad without a configured mail account the app says **Mail is not
-configured on this device**; write to support@kahnert.me from another app then.
+configured on this device**; write to support@kahnert.me from another app then. On the Mac, if the mail cannot be composed with
+attachments, the app opens a plain mail without them and shows the files in
+Finder so you can attach them yourself.
 
 ### After a crash
 

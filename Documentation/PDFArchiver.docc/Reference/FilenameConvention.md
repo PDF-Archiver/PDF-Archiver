@@ -8,7 +8,7 @@ The exact shape of a filed document's name.
 yyyy-mm-dd--description__tag1_tag2_tag3.pdf
 ```
 
-stored at `Archive/<yyyy>/`.
+stored at `<archive folder>/<yyyy>/`.
 
 | Part | Rule |
 |---|---|
@@ -22,7 +22,7 @@ stored at `Archive/<yyyy>/`.
 Example:
 
 ```
-Archive/2024/2024-03-11--stromabrechnung-eon__rechnung_strom.pdf
+<archive folder>/2024/2024-03-11--stromabrechnung-eon__rechnung_strom.pdf
 ```
 
 ### Character handling

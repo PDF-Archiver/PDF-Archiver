@@ -5,8 +5,9 @@ The one decision the rest of the app follows from.
 ## Overview
 
 Most document managers keep a database and treat the files as payload. PDF
-Archiver keeps files and treats the database as unnecessary. Date, description
-and tags live in the name:
+Archiver keeps the information in the files. The app keeps an index for speed,
+but it is built from the filenames and rebuilt from them; the files stay the only
+source of truth. Date, description and tags live in the name:
 
 ```
 2024-03-11--stromabrechnung-eon__rechnung_strom.pdf
@@ -18,15 +19,15 @@ and tags live in the name:
 app is gone in ten years, the archive is still an archive — in Finder, in
 Spotlight, on any operating system, in any backup.
 
-**Sync is somebody else's problem, solved.** Two devices agree because iCloud
-Drive already makes them agree about files. There is no merge logic, no
-conflicting index, no repair tool, because there is no second copy of the truth.
+**Sync is left to the folder.** Two devices agree because iCloud Drive already
+makes them agree about files. The index on each device is built from the files
+there, so there is no merge logic for it.
 
 **Every tool already works.** Search, backup, versioning, scripts. A `find` over
 the archive is a query. `mv` is an edit.
 
-**Nothing can drift out of sync.** A database can disagree with the files it
-describes; a filename cannot disagree with itself.
+**The files are the truth.** If the index and the files ever disagree, the index
+is rebuilt from the files.
 
 ### What it costs
 
@@ -38,8 +39,8 @@ is a real limit, not a soft one.
 but it does mean the archive's history is the filesystem's history, not the
 app's.
 
-**Search is filename search.** Not full text — see <doc:SearchingTheArchive> for
-what that does and does not reach.
+**Search is filename search, plus document text with Premium.** See
+<doc:SearchingTheArchive> for what each reaches.
 
 **Filing takes a decision.** Something has to choose the words. That is the job
 the suggestions exist to make lighter, which is why they are built from the
