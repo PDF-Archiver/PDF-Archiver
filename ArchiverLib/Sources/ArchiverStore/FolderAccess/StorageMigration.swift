@@ -27,6 +27,19 @@ struct StorageMigration: Log, Sendable {
         try FileManager.default.copyItem(at: source, to: target)
     }
 
+    /// What a finished switch did: how many documents are still at the old location and where each moved one went.
+    struct Outcome {
+        var remaining = 0
+        /// Old document path (see ``key(_:)``) to its URL at the new location, collision suffixes included.
+        var moved: [String: URL] = [:]
+    }
+
+    /// A path that is the same for `/var/...` and `/private/var/...`.
+    static func key(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    }
+
     private struct Scan {
         var documents: [URL] = []
         var placeholders: [URL] = []
@@ -92,14 +105,15 @@ struct StorageMigration: Log, Sendable {
     // MARK: Move
 
     /// Copies everything, calls `switchPath` once all copies are verified and only then deletes the sources.
-    /// - Returns: the number of documents still at the old location afterwards.
-    func migrate(from oldArchive: URL, to newArchive: URL, switchPath: () -> Void) throws -> Int {
+    /// - Returns: the documents still at the old location afterwards and the old-to-new URL of every moved one.
+    func migrate(from oldArchive: URL, to newArchive: URL, switchPath: () -> Void) throws -> Outcome {
         let base = Self.canonical(oldArchive)
         let documents = try scan(oldArchive).documents
 
         var written: [URL] = []
         var createdFolders: [URL] = []
         var accounted = Set<String>()
+        var outcome = Outcome()
         func rollback() {
             for url in written { try? FileManager.default.removeItem(at: url) }
             // Deepest first; `contentsOfDirectory` guards that only empty folders are removed.
@@ -111,8 +125,9 @@ struct StorageMigration: Log, Sendable {
         for source in documents {
             do {
                 try Task.checkCancellation()
-                try copyVerified(source, base: base, newArchive: newArchive, written: &written, createdFolders: &createdFolders)
+                let target = try copyVerified(source, base: base, newArchive: newArchive, written: &written, createdFolders: &createdFolders)
                 accounted.insert(source.path)
+                outcome.moved[Self.key(source)] = target
             } catch {
                 rollback()
                 throw Self.userFacing(error, documentName: source.lastPathComponent)
@@ -135,7 +150,7 @@ struct StorageMigration: Log, Sendable {
 
         switchPath()
 
-        guard !keepOriginals else { return 0 }
+        guard !keepOriginals else { return outcome }
         for source in documents {
             do {
                 try FileManager.default.removeItem(at: source)
@@ -147,11 +162,15 @@ struct StorageMigration: Log, Sendable {
             pruneEmptyFolders(folder)
         }
         // Not a duplicate count: a tag or rename after the switch may have left a newer version here.
-        guard let remaining = try? scan(oldArchive) else { return documents.count }
-        return remaining.documents.count + remaining.placeholders.count
+        if let remaining = try? scan(oldArchive) {
+            outcome.remaining = remaining.documents.count + remaining.placeholders.count
+        } else {
+            outcome.remaining = documents.count
+        }
+        return outcome
     }
 
-    private func copyVerified(_ source: URL, base: URL, newArchive: URL, written: inout [URL], createdFolders: inout [URL]) throws {
+    private func copyVerified(_ source: URL, base: URL, newArchive: URL, written: inout [URL], createdFolders: inout [URL]) throws -> URL {
         let fileManager = FileManager.default
         try DocumentSafety.ensureRewritable(source)
 
@@ -172,12 +191,13 @@ struct StorageMigration: Log, Sendable {
             // The same file under another URL: deleting the "source" afterwards would delete the only copy.
             if Self.isSameItem(source, wanted) { throw StorageSwitchError.sameOrNestedLocation }
             // A duplicate left by an earlier run is already the verified copy.
-            if (try? Data(contentsOf: wanted, options: .mappedIfSafe)) == data { return }
+            if (try? Data(contentsOf: wanted, options: .mappedIfSafe)) == data { return wanted }
             target = DocumentSafety.collisionFree(wanted, exists: ArchiveIndexer.fileOrPlaceholderExists)
         }
         try copy(source, target)
         written.append(target)
         try DocumentSafety.verifyCopy(of: data, at: target)
+        return target
     }
 
     private static func userFacing(_ error: any Error, documentName: String) -> any Error {

@@ -23,6 +23,8 @@ public enum StorageSwitchError: Error, Equatable {
     case switchInProgress
     /// The switch was cancelled, e.g. the app ran out of background time; this run's copies were removed.
     case interrupted
+    /// No provider serves the document's URL, e.g. it was moved to the new location by a switch that ran meanwhile.
+    case documentMoved
 }
 
 extension StorageSwitchError: LocalizedError {
@@ -36,6 +38,9 @@ extension StorageSwitchError: LocalizedError {
 
         case .interrupted:
             String(localized: "The storage location was not changed", bundle: #bundle)
+
+        case .documentMoved:
+            String(localized: "The document could not be found", bundle: #bundle)
 
         default:
             String(localized: "The storage location was not changed", bundle: #bundle)
@@ -75,6 +80,9 @@ extension StorageSwitchError: LocalizedError {
         case .switchInProgress:
             return String(localized: "A storage switch is already running.", bundle: #bundle)
 
+        case .documentMoved:
+            return String(localized: "The document was moved to the new storage location. Please open it again and save.", bundle: #bundle)
+
         case .interrupted:
             return String(localized: "The switch was interrupted, for example because the app ran out of background time.", bundle: #bundle)
         }
@@ -90,6 +98,9 @@ extension StorageSwitchError: LocalizedError {
 
         case .moveFailed, .sourceChanged, .interrupted:
             return String(localized: "The old storage location stays active and every document is still there. Please try again.", bundle: #bundle)
+
+        case .documentMoved:
+            return nil
 
         case .sameOrNestedLocation:
             return String(localized: "Choose a different folder.", bundle: #bundle)

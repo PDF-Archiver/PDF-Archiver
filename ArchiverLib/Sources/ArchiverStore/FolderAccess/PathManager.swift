@@ -72,7 +72,9 @@ actor PathManager: Log {
         return untaggedURL
     }
 
-    func setArchiveUrl(with type: StorageType) throws {
+    /// - Returns: the old-to-new URL of every document the switch moved.
+    @discardableResult
+    func setArchiveUrl(with type: StorageType) throws -> [String: URL] {
         if type == .iCloudDrive {
             guard fileManager.iCloudDriveURL != nil else { throw PathError.iCloudDriveNotFound }
         }
@@ -89,7 +91,7 @@ actor PathManager: Log {
 
         guard newArchiveUrl != oldArchiveUrl else {
             log.errorAndAssert("Old and new archive url should be different", metadata: ["newArchiveUrl": "\(LogRedact.shape(newArchiveUrl))"])
-            return
+            return [:]
         }
 
         try StorageMigration.ensureDistinct(old: oldArchiveUrl, new: newArchiveUrl)
@@ -100,17 +102,18 @@ actor PathManager: Log {
         try fileManager.createFolderIfNotExists(newArchiveUrl)
         try prepareTarget(type)
         do { try Task.checkCancellation() } catch { throw StorageSwitchError.interrupted }
-        let leftover: Int
+        let outcome: StorageMigration.Outcome
         do {
-            leftover = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
+            outcome = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
                 self.$archivePathType.withLock { $0 = type }
             }
         } catch is CancellationError {
             throw StorageSwitchError.interrupted
         }
-        if leftover > 0 {
-            NotificationCenter.default.postAlert(StorageSwitchError.documentsRemainAtOldLocation(count: leftover))
+        if outcome.remaining > 0 {
+            NotificationCenter.default.postAlert(StorageSwitchError.documentsRemainAtOldLocation(count: outcome.remaining))
         }
+        return outcome.moved
     }
 }
 

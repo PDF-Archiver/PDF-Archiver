@@ -48,7 +48,7 @@ struct StorageMigrationTests {
 
     @discardableResult
     private func run(_ migration: StorageMigration, to target: URL? = nil, onSwitch: () -> Void = {}) throws -> Int {
-        try migration.migrate(from: oldArchive, to: target ?? newArchive, switchPath: onSwitch)
+        try migration.migrate(from: oldArchive, to: target ?? newArchive, switchPath: onSwitch).remaining
     }
 
     @Test
@@ -118,6 +118,18 @@ struct StorageMigrationTests {
         let suffixed = newArchive.appending(path: "2024/2024-01-01--a-2__x.pdf")
         #expect(try String(contentsOf: suffixed, encoding: .utf8) == "old archive")
         #expect(!exists(oldArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+    }
+
+    @Test
+    func theOutcomeMapsEveryOldURLToItsNewOneIncludingSuffixes() throws {
+        let source = try put("2024-01-01--a__x.pdf", in: "2024", contents: "old archive")
+        try put("2024-01-01--a__x.pdf", in: "2024", at: newArchive, contents: "new archive")
+
+        let outcome = try migration().migrate(from: oldArchive, to: newArchive, switchPath: {})
+
+        let target = try #require(outcome.moved[StorageMigration.key(source)])
+        #expect(target.lastPathComponent == "2024-01-01--a-2__x.pdf")
+        #expect(exists(target))
     }
 
     @Test

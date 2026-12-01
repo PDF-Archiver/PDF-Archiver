@@ -97,6 +97,34 @@ struct ArchiveStoreSwitchTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aSaveWithAPreSwitchURLIsRemappedToTheMovedDocument() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let (store, _) = await makeStore(gate: gate)
+        let before = oldArchive.appending(path: "untagged/scan.pdf")
+        try Data("scan".utf8).write(to: before)
+        let switching = Task { try await store.update(with: .local(newArchive)) }
+        await waitUntilSwitching(store)
+
+        // the tagging form still holds the URL from before the switch
+        let saving = Task { try await store.save(document(at: before), shouldUpdatePdfMetadata: false) }
+        try await Task.sleep(for: .milliseconds(200))
+        gate.signal()
+        try await switching.value
+        try await saving.value
+
+        let year = try #require(try FileManager.default.contentsOfDirectory(atPath: newArchive.path).first { $0.allSatisfy(\.isNumber) })
+        let tagged = try FileManager.default.contentsOfDirectory(atPath: newArchive.appending(component: year).path)
+        #expect(tagged.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: newArchive.appending(component: "untagged").path).isEmpty)
+    }
+
+    @Test
+    func aMissingProviderErrorIsLocalized() {
+        #expect(ArchiveStore.Error.providerNotFound.errorDescription == "The document could not be found")
+        #expect(ArchiveStore.Error.providerNotFound.failureReason?.contains("moved to the new storage location") == true)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func aDeleteWaitsAndRemovesTheDocumentAtTheNewLocation() async throws {
         let gate = DispatchSemaphore(value: 0)
         let (store, _) = await makeStore(gate: gate)

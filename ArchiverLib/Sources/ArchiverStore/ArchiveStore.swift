@@ -44,6 +44,8 @@ public actor ArchiveStore: Log {
     /// Lets the switch's own final reload install the new providers while `switchTask` is still set.
     private var switchMayInstall = false
     private let pathManager: PathManager
+    /// Old document path to new URL after the last switch: a save that waited for it still holds the old URL.
+    private var movedDocuments: [String: URL] = [:]
     private var untaggedFolders: [URL] = []
     private var providers: [any FolderProvider] = []
     private var folderObservationTasks: [Task<Void, Never>] = []
@@ -90,6 +92,7 @@ public actor ArchiveStore: Log {
 
         // Cancelling (also when iOS ends the background time) rolls the copy phase back.
         let manager = pathManager
+        movedDocuments = [:]
         let work = Task { try await manager.setArchiveUrl(with: type) }
         #if os(iOS)
         let backgroundTask = await MainActor.run {
@@ -109,13 +112,18 @@ public actor ArchiveStore: Log {
         switchMayInstall = true
         // On failure the old location stays active: watch it again.
         switch result {
-        case .success:
+        case .success(let moved):
+            movedDocuments = moved
             try await reloadArchive()
 
         case .failure(let error):
             try? await reloadArchive()
             throw error
         }
+    }
+
+    private func currentURL(of url: URL) -> URL {
+        movedDocuments[StorageMigration.key(url)] ?? url
     }
 
     func setSwitchTaskForTesting(_ task: Task<Void, any Swift.Error>?) {
@@ -244,7 +252,7 @@ public actor ArchiveStore: Log {
 
     public func save(_ document: Document, shouldUpdatePdfMetadata: Bool) async throws {
         await waitForSwitch()
-        let url = document.url
+        let url = currentURL(of: document.url)
         let filename = Document.createFilename(date: document.date, specification: document.specification, tags: document.tags)
 
         let foldername = String(filename.prefix(4))
@@ -313,8 +321,9 @@ public actor ArchiveStore: Log {
         }
     }
 
-    public func delete(url: URL) async throws {
+    public func delete(url originalUrl: URL) async throws {
         await waitForSwitch()
+        let url = currentURL(of: originalUrl)
         try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         let provider = try await getProvider(for: url)
         try await provider.delete(url: url)
