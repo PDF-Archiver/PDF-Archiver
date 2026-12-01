@@ -46,17 +46,23 @@ be transferred via the Finder on a Mac, for example.* The Mac has no such option
 
 ### Switching later
 
-When you pick another option, the app moves the archive for you: the folders for
-each year and the untagged folder go to the new location, and a **Migrating
-documents...** overlay shows while it works. If a year folder already exists
-there, the documents are merged into it.
+When you pick another option, the app copies the archive to the new location,
+checks every copy, switches, and then removes the originals. A **Migrating
+documents...** overlay shows while it works. Tagging, deleting and imports wait
+until it is done.
 
-If some folders cannot be moved, the app still switches to the new location and
-shows an error; the documents it could not move stay at the old location. Move
-them yourself in Finder or Files — they are ordinary PDFs with ordinary names.
-Before switching, back up the archive and make sure every document is
-downloaded. Choosing an option that is already active does nothing, except
-**Folder**, which opens the picker.
+The switch is refused, with a message, while documents are not fully downloaded
+or have iCloud conflicts (the app starts the downloads; try again afterwards),
+and when the new location is the same folder as the old one or inside it. If
+anything fails before the switch, the copies are removed and the old location
+stays active.
+
+If documents are still at the old location afterwards, the app tells you how
+many. Check them before you delete anything there. Details and the exact
+messages are in <doc:KeepingDocumentsSafe>.
+
+It is still a good idea to keep a backup of the archive. Choosing an option that
+is already active does nothing, except **Folder**, which opens the picker.
 
 ### Observed Folder (Mac)
 

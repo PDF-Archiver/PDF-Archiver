@@ -21,10 +21,45 @@ Mac into an archive on another storage. If the check fails, the copy is removed
 and the original stays. The alert reads **The copy of the document could not be verified**, with
 the message **The original was kept. Please try again.**
 
-Switching the storage location in the settings works differently: the app moves
-the folders as they are, without this check, and skips documents that are not
-downloaded. Before you switch, back up the archive and make sure every document
-is downloaded.
+### Switching the storage location
+
+When you switch the storage location in the settings, the app copies and
+verifies every document first, then switches, and only then removes the
+originals. If a document cannot be copied or verified before the switch, the
+copies are removed again and the old location stays active.
+
+The app refuses to start while documents are not fully downloaded or have iCloud
+conflicts. The alert is titled **The storage location was not changed** and
+lists what is in the way, for example **Documents not fully downloaded: 3** or
+**Documents with conflicting versions: 1**. It starts the downloads and says:
+*Downloads were started. Try again when all documents are downloaded.* With
+conflicts it says: *Downloads were started. Resolve the conflicts in the Files
+app or Finder, wait until all documents are downloaded and try again.*
+
+It also refuses when the new location is the same folder as the old one or lies
+inside it (**The new location is the same folder as the current one, or lies
+inside it.** *Choose a different folder.*), and when the current custom folder
+cannot be reached (**The current archive folder cannot be reached. Is its drive
+connected?**).
+
+If the copy fails, the alert says **These documents could not be moved**, with
+the names, and *The old storage location stays active and every document is
+still there. Please try again.* The same message appears if documents were
+added to the old archive while copying (**Documents added while copying**) or if
+the switch was interrupted (**The switch was interrupted, for example because
+the app ran out of background time.**).
+
+If documents are still at the old location after the switch, the alert **The
+storage location was changed** says **Documents remaining at the old location**
+with their number, and *Check these documents and move them into the archive
+before you delete anything at the old location.* Check them before you delete
+anything there.
+
+While a switch runs, tagging, deleting and imports wait for it to finish. Trying
+to start a second switch gives **The storage location is being changed**
+(*A storage switch is already running. Please try again in a moment.*). If you
+saved a document while a switch moved it, the alert **The document could not be
+found** asks you to open it again and save.
 
 ### A filed document is not replaced by another with the same name
 
