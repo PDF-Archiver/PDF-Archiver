@@ -77,14 +77,17 @@ extension DocumentProcessingDependency: DependencyKey {
             }
         },
         handleImages: { images in
+            // Normalize the orientation first: `cgImage` returns the raw
+            // bitmap and would drop the EXIF rotation of camera images.
+            let pages = images.compactMap { $0.normalizedOrientation().cgImage }
             do {
                 let config = try await makeConfig()
-                // Normalize the orientation first: `cgImage` returns the raw
-                // bitmap and would drop the EXIF rotation of camera images.
-                let pages = images.compactMap { $0.normalizedOrientation().cgImage }
                 return await documentProcessor.importScan(pages, config: config)
             } catch {
+                // The scan must never be dropped: keep it in staging, the next staged-files run imports it.
                 Logger.app.error("Scan import failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
+                @Shared(.pdfQuality) var pdfQuality: PDFQuality
+                await documentProcessor.stageScan(pages, pdfQuality: pdfQuality)
                 return nil
             }
         },
@@ -94,6 +97,7 @@ extension DocumentProcessingDependency: DependencyKey {
                 await documentProcessor.importPdf(pdfData, filename: documentURL?.lastPathComponent, config: config)
             } catch {
                 Logger.app.error("PDF import failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
+                await documentProcessor.stagePdf(pdfData, filename: documentURL?.lastPathComponent)
             }
         },
         processUntaggedDocuments: { documents in

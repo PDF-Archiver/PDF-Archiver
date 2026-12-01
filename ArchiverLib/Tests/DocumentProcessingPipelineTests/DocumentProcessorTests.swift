@@ -36,6 +36,26 @@ struct DocumentProcessorTests {
         try FileManager.default.contentsOfDirectory(at: stagingFolder, includingPropertiesForKeys: nil)
     }
 
+    // MARK: - Staging without a destination
+
+    @Test
+    func aPdfAndAScanAreKeptInStagingWithoutProcessing() async throws {
+        let processor = DocumentProcessor(stagingFolder: stagingFolder)
+        let pdfData = try Data(contentsOf: Bundle.billPDFUrl)
+
+        await processor.stagePdf(pdfData, filename: "kept.pdf")
+        let staged = try stagingContents()
+        #expect(staged.count == 1)
+        #expect(try Data(contentsOf: try #require(staged.first)) == pdfData)
+
+        let context = try #require(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let page = try #require(context.makeImage())
+        await processor.stageScan([page], pdfQuality: .lossless)
+
+        #expect(try stagingContents().count == 2)
+        #expect(!FileManager.default.fileExists(atPath: destinationFolder.path))
+    }
+
     // MARK: - PDF import
 
     @Test

@@ -19,8 +19,10 @@ public enum StorageSwitchError: Error, Equatable {
     case sourceUnreachable
     /// The switch is done, but these documents are still at the old location; they may be newer than their copies.
     case documentsRemainAtOldLocation(count: Int)
-    /// Saving, deleting or importing is paused while a switch runs.
+    /// Another switch is already running.
     case switchInProgress
+    /// The switch was cancelled, e.g. the app ran out of background time; this run's copies were removed.
+    case interrupted
 }
 
 extension StorageSwitchError: LocalizedError {
@@ -31,6 +33,9 @@ extension StorageSwitchError: LocalizedError {
 
         case .switchInProgress:
             String(localized: "The storage location is being changed", bundle: #bundle)
+
+        case .interrupted:
+            String(localized: "The storage location was not changed", bundle: #bundle)
 
         default:
             String(localized: "The storage location was not changed", bundle: #bundle)
@@ -68,7 +73,10 @@ extension StorageSwitchError: LocalizedError {
             return String(localized: "Documents remaining at the old location: \(count)", bundle: #bundle)
 
         case .switchInProgress:
-            return String(localized: "Documents cannot be changed or imported until the switch has finished.", bundle: #bundle)
+            return String(localized: "A storage switch is already running.", bundle: #bundle)
+
+        case .interrupted:
+            return String(localized: "The switch was interrupted, for example because the app ran out of background time.", bundle: #bundle)
         }
     }
 
@@ -80,7 +88,7 @@ extension StorageSwitchError: LocalizedError {
             }
             return String(localized: "Downloads were started. Try again when all documents are downloaded.", bundle: #bundle)
 
-        case .moveFailed, .sourceChanged:
+        case .moveFailed, .sourceChanged, .interrupted:
             return String(localized: "The old storage location stays active and every document is still there. Please try again.", bundle: #bundle)
 
         case .sameOrNestedLocation:

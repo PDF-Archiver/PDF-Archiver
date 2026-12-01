@@ -39,8 +39,11 @@ public actor ArchiveStore: Log {
     private static let availableProvider: [any FolderProvider.Type] = [ICloudFolderProvider.self, LocalFolderProvider.self]
 
     private(set) var archiveFolder: URL!
-    /// `true` while a storage switch copies the archive: nothing may write into the old folders.
-    private(set) var isSwitchingStorage = false
+    /// The running storage switch: save, delete and the import destination wait for it, so nothing writes into the old folders.
+    private var switchTask: Task<Void, any Swift.Error>?
+    /// Lets the switch's own final reload install the new providers while `switchTask` is still set.
+    private var switchMayInstall = false
+    private let pathManager: PathManager
     private var untaggedFolders: [URL] = []
     private var providers: [any FolderProvider] = []
     private var folderObservationTasks: [Task<Void, Never>] = []
@@ -48,17 +51,36 @@ public actor ArchiveStore: Log {
     /// interleaves with the first, and the superseded run must install nothing.
     private var updateCount = 0
 
-    init() {
+    init(pathManager: PathManager = .shared) {
+        self.pathManager = pathManager
         Logger.archiveStore.trace("[ArchiveStore] init called")
     }
 
     public func update(with type: StorageType) async throws {
-        guard !isSwitchingStorage else { throw StorageSwitchError.switchInProgress }
-        // Blocks save, delete and import, and makes a concurrent `update(archiveFolder:)` install nothing.
-        isSwitchingStorage = true
+        guard switchTask == nil else { throw StorageSwitchError.switchInProgress }
+        let task = Task { try await self.performSwitch(to: type) }
+        switchTask = task
+        try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    var isSwitchingStorage: Bool { switchTask != nil }
+
+    /// Waiting callers resume after the switch has set the new `archiveFolder`, so they target the new location.
+    private func waitForSwitch() async {
+        while let task = switchTask {
+            _ = await task.result
+        }
+    }
+
+    private func performSwitch(to type: StorageType) async throws {
+        // `switchTask` is reset only after the reload has set the new archive folder.
+        defer {
+            switchMayInstall = false
+            switchTask = nil
+        }
         updateCount += 1
 
-        // Nothing may watch or write into the old folders while documents are copied.
+        // Nothing may watch the old folders while documents are copied.
         for provider in providers {
             await provider.stop()
         }
@@ -67,7 +89,8 @@ public actor ArchiveStore: Log {
         folderObservationTasks = []
 
         // Cancelling (also when iOS ends the background time) rolls the copy phase back.
-        let work = Task { try await PathManager.shared.setArchiveUrl(with: type) }
+        let manager = pathManager
+        let work = Task { try await manager.setArchiveUrl(with: type) }
         #if os(iOS)
         let backgroundTask = await MainActor.run {
             let box = BackgroundTaskBox()
@@ -83,33 +106,38 @@ public actor ArchiveStore: Log {
         await backgroundTask.end()
         #endif
 
-        isSwitchingStorage = false
+        switchMayInstall = true
         // On failure the old location stays active: watch it again.
         switch result {
         case .success:
-            try await reloadArchiveDocuments()
+            try await reloadArchive()
 
         case .failure(let error):
-            try? await reloadArchiveDocuments()
+            try? await reloadArchive()
             throw error
         }
     }
 
-    func setSwitchingStorageForTesting(_ value: Bool) {
-        isSwitchingStorage = value
+    func setSwitchTaskForTesting(_ task: Task<Void, any Swift.Error>?) {
+        switchTask = task
     }
 
-    private func ensureNoSwitch() throws {
-        if isSwitchingStorage { throw StorageSwitchError.switchInProgress }
+    private func reloadArchive() async throws {
+        folderObservationTasks.forEach { $0.cancel() }
+        folderObservationTasks.removeAll()
+
+        let archiveUrl = try await pathManager.getArchiveUrl()
+        let untaggedUrl = try await pathManager.getUntaggedUrl()
+        await reload(archiveFolder: archiveUrl, untaggedFolder: untaggedUrl)
     }
 
     public func getUntaggedUrl() async throws -> URL {
-        try ensureNoSwitch()
-        return try await PathManager.shared.getUntaggedUrl()
+        await waitForSwitch()
+        return try await pathManager.getUntaggedUrl()
     }
 
     func update(archiveFolder: URL, untaggedFolders: [URL]) async {
-        guard !isSwitchingStorage else { return }
+        guard switchTask == nil || switchMayInstall else { return }
         updateCount += 1
         let updateID = updateCount
 
@@ -215,7 +243,7 @@ public actor ArchiveStore: Log {
     }
 
     public func save(_ document: Document, shouldUpdatePdfMetadata: Bool) async throws {
-        try ensureNoSwitch()
+        await waitForSwitch()
         let url = document.url
         let filename = Document.createFilename(date: document.date, specification: document.specification, tags: document.tags)
 
@@ -286,19 +314,15 @@ public actor ArchiveStore: Log {
     }
 
     public func delete(url: URL) async throws {
-        try ensureNoSwitch()
+        await waitForSwitch()
         try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         let provider = try await getProvider(for: url)
         try await provider.delete(url: url)
     }
 
     public func reloadArchiveDocuments() async throws {
-        folderObservationTasks.forEach { $0.cancel() }
-        folderObservationTasks.removeAll()
-
-        let archiveUrl = try await PathManager.shared.getArchiveUrl()
-        let untaggedUrl = try await PathManager.shared.getUntaggedUrl()
-        await reload(archiveFolder: archiveUrl, untaggedFolder: untaggedUrl)
+        await waitForSwitch()
+        try await reloadArchive()
     }
 
     func reload(archiveFolder: URL, untaggedFolder: URL) async {

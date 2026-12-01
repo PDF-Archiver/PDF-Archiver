@@ -363,17 +363,6 @@
         }
       }
     },
-    "Documents cannot be changed or imported until the switch has finished." : {
-      "comment" : "Message while a storage switch runs.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dokumente können erst wieder geändert oder importiert werden, wenn der Wechsel abgeschlossen ist."
-          }
-        }
-      }
-    },
     "Please try again in a moment." : {
       "comment" : "Hint while a storage switch runs.",
       "localizations" : {
@@ -381,6 +370,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bitte versuche es gleich noch einmal."
+          }
+        }
+      }
+    },
+    "A storage switch is already running." : {
+      "comment" : "Message when a second storage switch is started.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Wechsel des Speicherorts läuft bereits."
+          }
+        }
+      }
+    },
+    "The switch was interrupted, for example because the app ran out of background time." : {
+      "comment" : "Message when the storage switch was cancelled.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Wechsel wurde unterbrochen, zum Beispiel weil der App die Hintergrundzeit ausgegangen ist."
           }
         }
       }

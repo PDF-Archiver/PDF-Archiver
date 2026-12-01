@@ -99,8 +99,14 @@ actor PathManager: Log {
         try migration.preflight(archive: oldArchiveUrl)
         try fileManager.createFolderIfNotExists(newArchiveUrl)
         try prepareTarget(type)
-        let leftover = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
-            self.$archivePathType.withLock { $0 = type }
+        do { try Task.checkCancellation() } catch { throw StorageSwitchError.interrupted }
+        let leftover: Int
+        do {
+            leftover = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
+                self.$archivePathType.withLock { $0 = type }
+            }
+        } catch is CancellationError {
+            throw StorageSwitchError.interrupted
         }
         if leftover > 0 {
             NotificationCenter.default.postAlert(StorageSwitchError.documentsRemainAtOldLocation(count: leftover))
