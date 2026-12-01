@@ -101,6 +101,7 @@ struct DocumentProcessorTests {
     func importWithKeepOriginalsRetainsTheStagedFile() async throws {
         var keepConfig = config
         keepConfig.keepOriginals = true
+        keepConfig.retainedFolder = stagingFolder.deletingLastPathComponent().appendingPathComponent("retained")
         let processor = DocumentProcessor(stagingFolder: stagingFolder)
         let pdfData = try Data(contentsOf: Bundle.billPDFUrl)
 
@@ -108,9 +109,42 @@ struct DocumentProcessorTests {
         await processor.waitForQueue()
 
         #expect(try destinationContents().count == 1)
-        let retained = try FileManager.default.contentsOfDirectory(at: stagingFolder.appendingPathComponent("Retained"), includingPropertiesForKeys: nil)
+        let retained = try FileManager.default.contentsOfDirectory(at: keepConfig.retainedFolder, includingPropertiesForKeys: nil)
         #expect(retained.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: stagingFolder.appendingPathComponent("Retained").path))
         #expect(Staging.batches(in: stagingFolder).isEmpty)
+    }
+
+    @Test
+    func aRetainFailureMarksTheOriginalAsImportedSoItIsNotImportedAgain() async throws {
+        var keepConfig = config
+        keepConfig.keepOriginals = true
+        // A file where the folder should be makes `retain` fail.
+        let blocker = stagingFolder.deletingLastPathComponent().appendingPathComponent("blocker")
+        try Data().write(to: blocker)
+        keepConfig.retainedFolder = blocker
+        let processor = DocumentProcessor(stagingFolder: stagingFolder)
+
+        await processor.importPdf(try Data(contentsOf: Bundle.billPDFUrl), filename: "document1.pdf", config: keepConfig)
+        await processor.waitForQueue()
+        await processor.processStagedFiles(config: keepConfig)
+        await processor.waitForQueue()
+
+        #expect(try destinationContents().count == 1)
+        #expect(Staging.batches(in: stagingFolder).isEmpty)
+        #expect(try stagingContents().map(\.lastPathComponent) == ["document1.pdf.imported"])
+    }
+
+    @Test
+    func copyVerifiedUsesATempNameThatICloudDoesNotSync() throws {
+        let source = stagingFolder.appendingPathComponent("a.pdf")
+        try FileManager.default.copyItem(at: Bundle.billPDFUrl, to: source)
+        try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
+        let destination = destinationFolder.appendingPathComponent("b.pdf")
+
+        #expect(DocumentProcessor.tempURL(beside: destination).lastPathComponent.hasSuffix(".nosync"))
+        try DocumentProcessor.copyVerified(from: source, to: destination, pageCount: try #require(PDFDocument(url: source)).pageCount)
+        #expect(try destinationContents().map(\.lastPathComponent) == ["b.pdf"])
     }
 
     @Test

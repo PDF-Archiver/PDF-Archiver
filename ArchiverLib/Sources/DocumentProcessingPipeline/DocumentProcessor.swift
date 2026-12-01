@@ -383,7 +383,7 @@ public actor DocumentProcessor {
             // Delete-after-success: only now the staged originals may go away.
             for url in batch.sourceUrls {
                 if config.keepOriginals {
-                    Self.retain(url)
+                    Self.retain(url, in: config.retainedFolder)
                 } else {
                     try? FileManager.default.removeItem(at: url)
                 }
@@ -456,10 +456,16 @@ public actor DocumentProcessor {
         return documentUrl
     }
 
-    /// Copies via a hidden temp file (no `.pdf` extension, so no watcher sees it) and renames it into
-    /// place only once its bytes match the source. The caller deletes the source afterwards.
+    /// A hidden temp name next to `destination`: no `.pdf` extension, so no watcher sees it, and
+    /// `.nosync`, so iCloud does not upload it.
+    static func tempURL(beside destination: URL) -> URL {
+        destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp.nosync")
+    }
+
+    /// Copies via a hidden temp file and renames it into place only once its bytes match the source.
+    /// The caller deletes the source afterwards.
     static func copyVerified(from source: URL, to destination: URL, pageCount: Int) throws {
-        let temp = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
+        let temp = tempURL(beside: destination)
         do {
             try FileManager.default.copyItem(at: source, to: temp)
             guard FileManager.default.contentsEqual(atPath: source.path, andPath: temp.path) else {
@@ -479,14 +485,20 @@ public actor DocumentProcessor {
         }
     }
 
-    /// Moves a staged original into `Retained/` next to it; only the top level is ever re-imported.
-    private static func retain(_ url: URL) {
-        let folder = url.deletingLastPathComponent().appendingPathComponent("Retained", isDirectory: true)
+    /// Moves a staged original into `folder`. If that fails, the original is renamed to `*.imported`
+    /// instead: the document is already imported, and a file that stays in the staging folder under
+    /// its old name would be imported again on every trigger.
+    private static func retain(_ url: URL, in folder: URL) {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: url, to: FileManager.default.uniqueFileURL(for: url.lastPathComponent, in: folder))
         } catch {
             Logger.documentProcessor.error("Could not retain original", metadata: ["error": "\(LogRedact.describe(error))"])
+            do {
+                try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("imported"))
+            } catch {
+                Logger.documentProcessor.error("Could not mark original as imported", metadata: ["error": "\(LogRedact.describe(error))"])
+            }
         }
     }
 
@@ -500,6 +512,14 @@ public actor DocumentProcessor {
     ///   if OCR failed.
     @concurrent
     static func addOcrTextLayer(at url: URL, config: ProcessingConfig, force: Bool = false) async -> Bool {
+        // The file is rewritten in place: only a current version without iCloud conflicts may be.
+        // A refused file is skipped, not stamped, so a later pass retries it.
+        do {
+            try DocumentSafety.ensureRewritable(url)
+        } catch {
+            Logger.ocrProcessing.notice("Skipping OCR, document not safe to rewrite", metadata: ["document": "\(LogRedact.token(url))", "reason": "\(error)"])
+            return false
+        }
         guard let pdf = PDFDocument(url: url) else {
             Logger.ocrProcessing.debug("Could not open PDF", metadata: ["document": "\(LogRedact.token(url))"])
             return false
@@ -522,12 +542,18 @@ public actor DocumentProcessor {
             // A pass cancelled during OCR must not write the modified pdf -
             // a successor pass may already be reading the file.
             try Task.checkCancellation()
+            // OCR takes seconds; a newer version or a conflict may have arrived meanwhile.
+            try DocumentSafety.ensureRewritable(url)
             if !PDFMetadata.markAsProcessed(pdf, marker: config.processedMarker, version: config.ocrEngineVersion, writeTo: url) {
                 Logger.ocrProcessing.error("Failed to write OCR result", metadata: ["document": "\(LogRedact.token(url))"])
                 return false
             }
             Logger.ocrProcessing.info("OCR completed", metadata: ["document": "\(LogRedact.token(url))", "pageCount": "\(pdf.pageCount)"])
             return true
+        } catch let error as DocumentSafetyError {
+            // Refused right before the write: no stamp, a later pass retries.
+            Logger.ocrProcessing.notice("OCR result not written, document not safe to rewrite", metadata: ["document": "\(LogRedact.token(url))", "reason": "\(error)"])
+            return false
         } catch is CancellationError {
             // Partially-modified `pdf` is discarded without writing, so the
             // document is retried on the next pass.
