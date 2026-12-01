@@ -112,7 +112,7 @@ public enum DocumentSafety {
     /// Reads `url` back and compares it with `original`; a mismatch removes the copy and throws.
     public static func verifyCopy(of original: Data, at url: URL) throws {
         do {
-            let copy = try Data(contentsOf: url)
+            let copy = try Data(contentsOf: url, options: .mappedIfSafe)
             guard copy == original else { throw DocumentSafetyError.copyVerificationFailed }
             if let pages = PDFDocument(data: original)?.pageCount {
                 guard PDFDocument(data: copy)?.pageCount == pages else { throw DocumentSafetyError.copyVerificationFailed }

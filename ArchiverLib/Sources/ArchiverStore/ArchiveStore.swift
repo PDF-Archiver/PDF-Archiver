@@ -13,6 +13,9 @@ import Logging
 import PDFKit.PDFDocument
 import Shared
 import Sharing
+#if os(iOS)
+import UIKit
+#endif
 
 public actor ArchiveStore: Log {
     public static let shared: ArchiveStore = {
@@ -48,7 +51,26 @@ public actor ArchiveStore: Log {
     }
 
     public func update(with type: StorageType) async throws {
-        try await PathManager.shared.setArchiveUrl(with: type)
+        // Nothing may watch or write into the old folders while documents are copied.
+        for provider in providers {
+            await provider.stop()
+        }
+        providers = []
+        folderObservationTasks.forEach { $0.cancel() }
+        folderObservationTasks = []
+
+        #if os(iOS)
+        let backgroundTask = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "StorageSwitch") }
+        defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(backgroundTask) } }
+        #endif
+
+        do {
+            try await PathManager.shared.setArchiveUrl(with: type)
+        } catch {
+            // The old location stays active: watch it again.
+            try? await reloadArchiveDocuments()
+            throw error
+        }
         try await reloadArchiveDocuments()
     }
 

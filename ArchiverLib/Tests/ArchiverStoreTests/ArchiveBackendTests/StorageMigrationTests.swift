@@ -5,6 +5,7 @@
 
 import ArchiverModels
 import Foundation
+import Sharing
 import Testing
 
 @testable import ArchiverStore
@@ -37,12 +38,17 @@ struct StorageMigrationTests {
     private func migration(failing failingName: String? = nil) -> StorageMigration {
         var migration = StorageMigration(keepOriginals: false, startDownload: { _ in })
         if let failingName {
-            migration.write = { data, url in
-                if url.lastPathComponent == failingName { throw CocoaError(.fileWriteOutOfSpace) }
-                try data.write(to: url, options: .atomic)
+            migration.copy = { source, target in
+                if source.lastPathComponent == failingName { throw CocoaError(.fileWriteOutOfSpace) }
+                try FileManager.default.copyItem(at: source, to: target)
             }
         }
         return migration
+    }
+
+    @discardableResult
+    private func run(_ migration: StorageMigration, to target: URL? = nil, onSwitch: () -> Void = {}) throws -> Int {
+        try migration.migrate(from: oldArchive, to: target ?? newArchive, switchPath: onSwitch)
     }
 
     @Test
@@ -54,15 +60,18 @@ struct StorageMigrationTests {
         try put("note.txt", in: "inbox")
 
         try migration().preflight(archive: oldArchive)
-        try migration().migrate(from: oldArchive, to: newArchive)
+        var switched = false
+        let leftover = try run(migration(), onSwitch: { switched = true })
 
+        #expect(switched)
+        #expect(leftover == 0)
         #expect(try String(contentsOf: newArchive.appending(path: "2024/2024-01-01--a__x.pdf"), encoding: .utf8) == "2024-01-01--a__x.pdf")
         #expect(exists(newArchive.appending(path: "2023/2023-01-01--b__x.pdf")))
         #expect(exists(newArchive.appending(path: "untagged/scan.pdf")))
         #expect(!exists(oldArchive.appending(path: "2024")))
         #expect(!exists(oldArchive.appending(path: "2023")))
         #expect(!exists(oldArchive.appending(path: "untagged")))
-        // not an archive folder: untouched
+        // not a document: untouched
         #expect(exists(oldArchive.appending(path: "inbox/note.txt")))
     }
 
@@ -80,9 +89,22 @@ struct StorageMigrationTests {
 
         #expect(error == .sourceNotReady(notDownloaded: 1, conflicted: 0))
         #expect(requested.urls.map(\.lastPathComponent) == ["2024-02-02--b__x.pdf"])
-        // the caller never reaches `migrate`; everything is still in place
         #expect(exists(oldArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
-        #expect(!exists(newArchive.appending(path: "2024")))
+    }
+
+    @Test
+    func aPDFOutsideTheYearFoldersIsCountedAndMovedWithItsPath() throws {
+        try put("loose.pdf", in: "Misc/Sub")
+        try put("loose.txt", in: "Misc")
+        try run(migration())
+
+        #expect(exists(newArchive.appending(path: "Misc/Sub/loose.pdf")))
+        #expect(exists(oldArchive.appending(path: "Misc/Sub/loose.pdf")) == false)
+        #expect(exists(oldArchive.appending(path: "Misc/loose.txt")))
+
+        try put(".gone.pdf.icloud", in: "Misc")
+        let error = #expect(throws: StorageSwitchError.self) { try migration().preflight(archive: oldArchive) }
+        #expect(error == .sourceNotReady(notDownloaded: 1, conflicted: 0))
     }
 
     @Test
@@ -90,7 +112,7 @@ struct StorageMigrationTests {
         try put("2024-01-01--a__x.pdf", in: "2024", contents: "old archive")
         let existing = try put("2024-01-01--a__x.pdf", in: "2024", at: newArchive, contents: "new archive")
 
-        try migration().migrate(from: oldArchive, to: newArchive)
+        try run(migration())
 
         #expect(try String(contentsOf: existing, encoding: .utf8) == "new archive")
         let suffixed = newArchive.appending(path: "2024/2024-01-01--a-2__x.pdf")
@@ -103,7 +125,7 @@ struct StorageMigrationTests {
         try put("2024-01-01--a__x.pdf", in: "2024", contents: "same")
         try put("2024-01-01--a__x.pdf", in: "2024", at: newArchive, contents: "same")
 
-        try migration().migrate(from: oldArchive, to: newArchive)
+        try run(migration())
 
         let files = try FileManager.default.contentsOfDirectory(atPath: newArchive.appending(component: "2024").path)
         #expect(files == ["2024-01-01--a__x.pdf"])
@@ -111,24 +133,73 @@ struct StorageMigrationTests {
     }
 
     @Test
-    func aFailureStopsKeepsTheRestInPlaceAndLosesNothing() throws {
+    func aFailureRemovesTheCopiesAndLeavesTheOldArchiveComplete() throws {
         try put("2022-01-01--a__x.pdf", in: "2022")
         try put("2023-01-01--b__x.pdf", in: "2023")
         try put("2024-01-01--c__x.pdf", in: "2024")
+        var switched = false
 
         let error = #expect(throws: StorageSwitchError.self) {
-            try migration(failing: "2023-01-01--b__x.pdf").migrate(from: oldArchive, to: newArchive)
+            try run(migration(failing: "2023-01-01--b__x.pdf"), onSwitch: { switched = true })
         }
 
-        #expect(error == .moveFailed(failedNames: ["2023-01-01--b__x.pdf"], moved: 1, remaining: 2))
-        // moved and verified before the failure
-        #expect(exists(newArchive.appending(path: "2022/2022-01-01--a__x.pdf")))
-        #expect(!exists(oldArchive.appending(path: "2022/2022-01-01--a__x.pdf")))
-        // the failed and the not yet moved document are still at the source, no partial copy at the target
-        #expect(exists(oldArchive.appending(path: "2023/2023-01-01--b__x.pdf")))
-        #expect(exists(oldArchive.appending(path: "2024/2024-01-01--c__x.pdf")))
-        #expect(!exists(newArchive.appending(path: "2023/2023-01-01--b__x.pdf")))
-        #expect(!exists(newArchive.appending(path: "2024/2024-01-01--c__x.pdf")))
+        guard case .moveFailed(let names, _)? = error else { Issue.record("unexpected \(String(describing: error))"); return }
+        #expect(names == ["2023-01-01--b__x.pdf"])
+        #expect(!switched)
+        for (folder, name) in [("2022", "2022-01-01--a__x.pdf"), ("2023", "2023-01-01--b__x.pdf"), ("2024", "2024-01-01--c__x.pdf")] {
+            #expect(exists(oldArchive.appending(path: "\(folder)/\(name)")))
+            #expect(!exists(newArchive.appending(path: "\(folder)/\(name)")))
+        }
+    }
+
+    @Test
+    func aCopyThatDoesNotMatchIsRejectedAndRemoved() throws {
+        try put("2024-01-01--a__x.pdf", in: "2024", contents: "original")
+        var migration = migration()
+        migration.copy = { _, target in try Data("corrupt".utf8).write(to: target) }
+
+        let error = #expect(throws: StorageSwitchError.self) { try run(migration) }
+
+        guard case .moveFailed? = error else { Issue.record("unexpected \(String(describing: error))"); return }
+        #expect(!exists(newArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+        #expect(try String(contentsOf: oldArchive.appending(path: "2024/2024-01-01--a__x.pdf"), encoding: .utf8) == "original")
+    }
+
+    @Test
+    func aPlaceholderAppearingWhileCopyingStopsTheSwitch() throws {
+        try put("2024-01-01--a__x.pdf", in: "2024")
+        let old = oldArchive
+        var migration = migration()
+        migration.copy = { source, target in
+            try FileManager.default.copyItem(at: source, to: target)
+            try Data().write(to: old.appending(path: "2024/.late__x.pdf.icloud"))
+        }
+        var switched = false
+
+        let error = #expect(throws: StorageSwitchError.self) { try run(migration, onSwitch: { switched = true }) }
+
+        #expect(error == .sourceChanged(count: 1))
+        #expect(!switched)
+        #expect(exists(oldArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+        #expect(!exists(newArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+    }
+
+    @Test
+    func cancellationBetweenDocumentsRemovesTheCopies() async throws {
+        try put("2023-01-01--a__x.pdf", in: "2023")
+        try put("2024-01-01--b__x.pdf", in: "2024")
+        var migration = migration()
+        migration.copy = { source, target in
+            try FileManager.default.copyItem(at: source, to: target)
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+        let old = oldArchive
+        let new = newArchive
+        let task = Task { [migration] in try migration.migrate(from: old, to: new, switchPath: {}) }
+
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(!exists(newArchive.appending(path: "2023/2023-01-01--a__x.pdf")))
+        #expect(exists(oldArchive.appending(path: "2023/2023-01-01--a__x.pdf")))
     }
 
     @Test
@@ -136,7 +207,7 @@ struct StorageMigrationTests {
         try put("2024-01-01--a__x.pdf", in: "2024")
         try put(".keep.txt", in: "2024")
 
-        try migration().migrate(from: oldArchive, to: newArchive)
+        try run(migration())
 
         #expect(exists(newArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
         #expect(exists(oldArchive.appending(path: "2024/.keep.txt")))
@@ -147,11 +218,10 @@ struct StorageMigrationTests {
         try put(".hidden__x.pdf", in: "2024")
         try put(".DS_Store", in: "2024")
 
-        try migration().migrate(from: oldArchive, to: newArchive)
+        try run(migration())
 
         #expect(exists(newArchive.appending(path: "2024/.hidden__x.pdf")))
         #expect(!exists(newArchive.appending(path: "2024/.DS_Store")))
-        // only Finder metadata was left, so the emptied folder is removed
         #expect(!exists(oldArchive.appending(path: "2024")))
     }
 
@@ -159,10 +229,104 @@ struct StorageMigrationTests {
     func keepingOriginalsLeavesTheSourceInPlace() throws {
         try put("2024-01-01--a__x.pdf", in: "2024")
 
-        try StorageMigration(keepOriginals: true, startDownload: { _ in }).migrate(from: oldArchive, to: newArchive)
+        try run(StorageMigration(keepOriginals: true, startDownload: { _ in }))
 
         #expect(exists(newArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
         #expect(exists(oldArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+    }
+
+    // MARK: Same folder under another URL
+
+    @Test
+    func aSymlinkToTheSameFolderIsRefusedAndNothingIsDeleted() throws {
+        let document = try put("2024-01-01--a__x.pdf", in: "2024", contents: "only copy")
+        let link = root.appending(component: "Link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: oldArchive)
+
+        #expect(throws: StorageSwitchError.sameOrNestedLocation) { try StorageMigration.ensureDistinct(old: oldArchive, new: link) }
+        // even without the location check, the copy step must not delete the only copy
+        #expect(throws: StorageSwitchError.sameOrNestedLocation) { try run(migration(), to: link) }
+        #expect(try String(contentsOf: document, encoding: .utf8) == "only copy")
+    }
+
+    @Test
+    func aTrailingSlashIsTheSameFolder() throws {
+        let document = try put("2024-01-01--a__x.pdf", in: "2024", contents: "only copy")
+        let slashed = URL(filePath: oldArchive.path + "/", directoryHint: .isDirectory)
+
+        #expect(throws: StorageSwitchError.sameOrNestedLocation) { try StorageMigration.ensureDistinct(old: oldArchive, new: slashed) }
+        #expect(throws: StorageSwitchError.sameOrNestedLocation) { try run(migration(), to: slashed) }
+        #expect(try String(contentsOf: document, encoding: .utf8) == "only copy")
+    }
+
+    @Test
+    func nestedLocationsAreRefusedInBothDirections() throws {
+        let inner = oldArchive.appending(component: "Inner")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+
+        #expect(throws: StorageSwitchError.sameOrNestedLocation) { try StorageMigration.ensureDistinct(old: oldArchive, new: inner) }
+        #expect(throws: StorageSwitchError.sameOrNestedLocation) { try StorageMigration.ensureDistinct(old: inner, new: oldArchive) }
+        #expect(throws: Never.self) { try StorageMigration.ensureDistinct(old: oldArchive, new: newArchive) }
+    }
+
+    // MARK: PathManager
+
+    private func pathManager(current: StorageType?) -> (PathManager, Shared<StorageType?>) {
+        let storage = Shared<StorageType?>(value: current)
+        return (PathManager(archivePathType: storage), storage)
+    }
+
+    @Test
+    func theNewPathIsPersistedOnlyAfterASuccessfulSwitch() async throws {
+        try put("2024-01-01--a__x.pdf", in: "2024")
+        let (manager, storage) = pathManager(current: .local(oldArchive))
+
+        try await manager.setArchiveUrl(with: .local(newArchive))
+
+        #expect(storage.wrappedValue == .local(newArchive))
+        #expect(exists(newArchive.appending(path: "2024/2024-01-01--a__x.pdf")))
+    }
+
+    @Test
+    func aRefusedSwitchKeepsTheOldPathAndARetryWorks() async throws {
+        try put("2024-01-01--a__x.pdf", in: "2024")
+        let placeholder = try put(".b__x.pdf.icloud", in: "2024")
+        let (manager, storage) = pathManager(current: .local(oldArchive))
+
+        await #expect(throws: StorageSwitchError.self) { try await manager.setArchiveUrl(with: .local(newArchive)) }
+        #expect(storage.wrappedValue == .local(oldArchive))
+        #expect(!exists(newArchive.appending(path: "2024")))
+
+        // the download finished
+        try FileManager.default.removeItem(at: placeholder)
+        try put("b__x.pdf", in: "2024")
+        try await manager.setArchiveUrl(with: .local(newArchive))
+
+        #expect(storage.wrappedValue == .local(newArchive))
+        #expect(exists(newArchive.appending(path: "2024/b__x.pdf")))
+    }
+
+    @Test
+    func theSameFolderUnderAnotherURLKeepsTheOldPath() async throws {
+        let document = try put("2024-01-01--a__x.pdf", in: "2024", contents: "only copy")
+        let link = root.appending(component: "Link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: oldArchive)
+        let (manager, storage) = pathManager(current: .local(oldArchive))
+
+        await #expect(throws: StorageSwitchError.sameOrNestedLocation) { try await manager.setArchiveUrl(with: .local(link)) }
+
+        #expect(storage.wrappedValue == .local(oldArchive))
+        #expect(try String(contentsOf: document, encoding: .utf8) == "only copy")
+    }
+
+    @Test
+    func anUnreachableCustomFolderIsNotReplacedByAnEmptyArchive() async throws {
+        let missing = root.appending(component: "Unplugged")
+        let (manager, storage) = pathManager(current: .local(missing))
+
+        await #expect(throws: StorageSwitchError.sourceUnreachable) { try await manager.setArchiveUrl(with: .local(newArchive)) }
+
+        #expect(storage.wrappedValue == .local(missing))
     }
 }
 

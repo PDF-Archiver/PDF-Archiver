@@ -43,11 +43,18 @@ actor PathManager: Log {
 
     static let shared = PathManager()
 
-    @Shared(.archivePathType) private(set) var archivePathType: StorageType?
+    @Shared private(set) var archivePathType: StorageType?
 
     private let fileManager = FileManager.default
 
-    private init() {}
+    private init() {
+        _archivePathType = Shared(.archivePathType)
+    }
+
+    /// Tests pass their own storage so the persisted setting stays untouched.
+    init(archivePathType: Shared<StorageType?>) {
+        _archivePathType = archivePathType
+    }
 
     func getArchiveUrl() throws -> URL {
         let archiveURL = try archivePathType.getPath().getArchiveUrl()
@@ -71,17 +78,27 @@ actor PathManager: Log {
         let newArchiveUrl = try type.getArchiveUrl()
         let oldArchiveUrl = try archivePathType.getPath().getArchiveUrl()
 
+        // A custom folder that is gone (drive not connected) must not be replaced by an empty archive.
+        if case .local(let url)? = archivePathType, !fileManager.directoryExists(at: url) {
+            throw StorageSwitchError.sourceUnreachable
+        }
+
         guard newArchiveUrl != oldArchiveUrl else {
             log.errorAndAssert("Old and new archive url should be different", metadata: ["newArchiveUrl": "\(LogRedact.shape(newArchiveUrl))"])
             return
         }
 
+        try StorageMigration.ensureDistinct(old: oldArchiveUrl, new: newArchiveUrl)
+
         // The old archive stays active unless every document is verified at the new location.
         let migration = StorageMigration()
         try migration.preflight(archive: oldArchiveUrl)
-        try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl)
-
-        self.$archivePathType.withLock { $0 = type }
+        let leftover = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
+            self.$archivePathType.withLock { $0 = type }
+        }
+        if leftover > 0 {
+            NotificationCenter.default.postAlert(StorageSwitchError.sourcesNotRemoved(count: leftover))
+        }
     }
 }
 

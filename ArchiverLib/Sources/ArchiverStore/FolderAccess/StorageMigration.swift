@@ -9,10 +9,12 @@ import Foundation
 import Logging
 import Shared
 
-/// Moves the archive's year and untagged folders to another storage location, one document at a time.
+/// Moves the archive to another storage location in two phases, so the old archive stays complete until every document is verified.
 ///
-/// A document is copied, read back and compared, and only then is its source deleted. Nothing is
-/// ever overwritten and a folder is only removed once it is empty.
+/// 1. Copy and verify every document; any failure removes this run's copies again.
+/// 2. Re-scan the old archive; anything not accounted for aborts the switch.
+/// 3. The caller persists the new location.
+/// 4. The sources are deleted; a failure here only leaves duplicates at the old location.
 struct StorageMigration: Log, Sendable {
 
     var keepOriginals: Bool = SafetySwitch.keepOriginals
@@ -20,43 +22,66 @@ struct StorageMigration: Log, Sendable {
     var startDownload: @Sendable (URL) -> Void = { url in
         Task.detached { try? FileManager.default.startDownloadingUbiquitousItem(at: url) }
     }
-    var write: @Sendable (Data, URL) throws -> Void = { data, url in try data.write(to: url, options: .atomic) }
+    /// Keeps Finder tags, extended attributes and dates, and clones on APFS.
+    var copy: @Sendable (URL, URL) throws -> Void = { source, target in
+        try FileManager.default.copyItem(at: source, to: target)
+    }
 
-    private enum Entry {
-        case document(URL)
-        /// `.<name>.icloud`: the document exists only in the cloud; `original` is where it will be once downloaded.
-        case placeholder(original: URL)
-        case ignored
+    private struct Scan {
+        var documents: [URL] = []
+        var placeholders: [URL] = []
+    }
+
+    // MARK: Locations
+
+    /// Throws when both roots are the same folder (also under another URL) or one lies inside the other.
+    static func ensureDistinct(old: URL, new: URL) throws {
+        let oldPath = canonical(old).path
+        let newPath = canonical(new).path
+        let oldPrefix = oldPath.hasSuffix("/") ? oldPath : oldPath + "/"
+        let newPrefix = newPath.hasSuffix("/") ? newPath : newPath + "/"
+        if oldPath == newPath || oldPrefix.hasPrefix(newPrefix) || newPrefix.hasPrefix(oldPrefix) || isSameItem(old, new) {
+            throw StorageSwitchError.sameOrNestedLocation
+        }
+    }
+
+    /// The real path: unlike `resolvingSymlinksInPath` it keeps `/private`, which the file enumerator returns too.
+    static func canonical(_ url: URL) -> URL {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard realpath(url.path, &buffer) != nil else { return url.standardizedFileURL }
+        return URL(filePath: String(cString: buffer), directoryHint: .isDirectory)
+    }
+
+    /// `true` when both URLs name the same file on the same volume.
+    static func isSameItem(_ lhs: URL, _ rhs: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey, .volumeIdentifierKey]
+        guard let left = try? lhs.resourceValues(forKeys: keys),
+              let right = try? rhs.resourceValues(forKeys: keys),
+              let leftFile = left.fileResourceIdentifier as? NSObject,
+              let rightFile = right.fileResourceIdentifier as? NSObject,
+              let leftVolume = left.volumeIdentifier as? NSObject,
+              let rightVolume = right.volumeIdentifier as? NSObject else { return false }
+        return leftFile.isEqual(rightFile) && leftVolume.isEqual(rightVolume)
     }
 
     // MARK: Preflight
 
     /// Throws ``StorageSwitchError/sourceNotReady(notDownloaded:conflicted:)`` unless every document is complete and local.
     func preflight(archive: URL) throws {
-        var notDownloaded = 0
+        let scan = try scan(archive)
+        var notDownloaded = scan.placeholders.count
         var conflicted = 0
-        for folder in try documentFolders(in: archive) {
-            for entry in entries(in: folder) {
-                switch entry {
-                case .placeholder(let original):
-                    notDownloaded += 1
-                    startDownload(original)
-
-                case .document(let url):
-                    do {
-                        try DocumentSafety.ensureAvailable(url, for: .rewrite)
-                    } catch DocumentSafetyError.notFullyDownloaded {
-                        notDownloaded += 1
-                        startDownload(url)
-                        continue
-                    }
-                    if (try? DocumentSafety.ensureNoConflicts(url)) == nil {
-                        conflicted += 1
-                    }
-
-                case .ignored:
-                    continue
-                }
+        scan.placeholders.forEach(startDownload)
+        for url in scan.documents {
+            do {
+                try DocumentSafety.ensureAvailable(url, for: .rewrite)
+            } catch DocumentSafetyError.notFullyDownloaded {
+                notDownloaded += 1
+                startDownload(url)
+                continue
+            }
+            if (try? DocumentSafety.ensureNoConflicts(url)) == nil {
+                conflicted += 1
             }
         }
         if notDownloaded > 0 || conflicted > 0 {
@@ -66,102 +91,163 @@ struct StorageMigration: Log, Sendable {
 
     // MARK: Move
 
-    /// Stops at the first document that fails and leaves everything not yet moved in place.
-    func migrate(from oldArchive: URL, to newArchive: URL) throws {
-        let fileManager = FileManager.default
-        let folders = try documentFolders(in: oldArchive)
-        let documents = folders
-            .flatMap { entries(in: $0) }
-            .compactMap { entry -> URL? in
-                if case .document(let url) = entry { return url }
-                return nil
-            }
-            .sorted { $0.path < $1.path }
+    /// Copies everything, calls `switchPath` once all copies are verified and only then deletes the sources.
+    /// - Returns: the number of sources that could not be deleted and remain as duplicates at the old location.
+    func migrate(from oldArchive: URL, to newArchive: URL, switchPath: () -> Void) throws -> Int {
+        let base = Self.canonical(oldArchive)
+        let documents = try scan(oldArchive).documents
 
-        var moved = 0
+        var written: [URL] = []
+        var accounted = Set<String>()
+        func rollback() {
+            for url in written { try? FileManager.default.removeItem(at: url) }
+        }
+
         for source in documents {
             do {
-                try move(source, relativeTo: oldArchive, to: newArchive)
-                moved += 1
+                try Task.checkCancellation()
+                try copyVerified(source, base: base, newArchive: newArchive, written: &written)
+                accounted.insert(source.path)
             } catch {
-                log.error("Failed to move a document", metadata: ["error": "\(LogRedact.describe(error))"])
-                throw StorageSwitchError.moveFailed(failedNames: [source.lastPathComponent],
-                                                    moved: moved,
-                                                    remaining: documents.count - moved)
+                rollback()
+                throw Self.userFacing(error, documentName: source.lastPathComponent)
             }
         }
 
-        for folder in folders {
-            pruneEmptyFolders(folder, fileManager: fileManager)
+        // Anything that appeared (or was missed) while copying would be lost by the switch.
+        let after: Scan
+        do {
+            after = try scan(oldArchive)
+        } catch {
+            rollback()
+            throw Self.userFacing(error, documentName: oldArchive.lastPathComponent)
         }
+        let unaccounted = after.placeholders.count + after.documents.filter { !accounted.contains($0.path) }.count
+        guard unaccounted == 0 else {
+            rollback()
+            throw StorageSwitchError.sourceChanged(count: unaccounted)
+        }
+
+        switchPath()
+
+        guard !keepOriginals else { return 0 }
+        var leftover = 0
+        for source in documents {
+            do {
+                try FileManager.default.removeItem(at: source)
+            } catch {
+                leftover += 1
+                log.error("Failed to delete a source after the switch", metadata: ["error": "\(LogRedact.describe(error))"])
+            }
+        }
+        for folder in archiveFolders(in: base) {
+            pruneEmptyFolders(folder)
+        }
+        return leftover
     }
 
-    private func move(_ source: URL, relativeTo oldArchive: URL, to newArchive: URL) throws {
+    private func copyVerified(_ source: URL, base: URL, newArchive: URL, written: inout [URL]) throws {
         let fileManager = FileManager.default
-        // The enumerator resolves symlinks like /var -> /private/var, so compare resolved paths.
-        let rootPath = oldArchive.resolvingSymlinksInPath().path
-        let relativePath = String(source.resolvingSymlinksInPath().path.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        try DocumentSafety.ensureRewritable(source)
+
+        let relativePath = String(source.path.dropFirst(base.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let wanted = newArchive.appending(path: relativePath, directoryHint: .notDirectory)
         try fileManager.createFolderIfNotExists(wanted.deletingLastPathComponent())
 
-        let data = try Data(contentsOf: source)
-
-        // A leftover of an interrupted run: the identical copy is already there, so only the source is missing to delete.
-        let alreadyCopied = fileManager.fileExists(atPath: wanted.path) && (try? Data(contentsOf: wanted)) == data
-        if !alreadyCopied {
-            let target = DocumentSafety.collisionFree(wanted, exists: ArchiveIndexer.fileOrPlaceholderExists)
-            try write(data, target)
-            try DocumentSafety.verifyCopy(of: data, at: target)
+        let data = try Data(contentsOf: source, options: .mappedIfSafe)
+        var target = wanted
+        if ArchiveIndexer.fileOrPlaceholderExists(wanted) {
+            // The same file under another URL: deleting the "source" afterwards would delete the only copy.
+            if Self.isSameItem(source, wanted) { throw StorageSwitchError.sameOrNestedLocation }
+            // A duplicate left by an earlier run is already the verified copy.
+            if (try? Data(contentsOf: wanted, options: .mappedIfSafe)) == data { return }
+            target = DocumentSafety.collisionFree(wanted, exists: ArchiveIndexer.fileOrPlaceholderExists)
         }
+        try copy(source, target)
+        written.append(target)
+        try DocumentSafety.verifyCopy(of: data, at: target)
+    }
 
-        if !keepOriginals {
-            try fileManager.removeItem(at: source)
+    private static func userFacing(_ error: any Error, documentName: String) -> any Error {
+        switch error {
+        case is CancellationError, is StorageSwitchError:
+            return error
+
+        case DocumentSafetyError.notFullyDownloaded:
+            return StorageSwitchError.sourceNotReady(notDownloaded: 1, conflicted: 0)
+
+        case DocumentSafetyError.hasConflictVersions:
+            return StorageSwitchError.sourceNotReady(notDownloaded: 0, conflicted: 1)
+
+        default:
+            return StorageSwitchError.moveFailed(failedNames: [documentName], reason: error.localizedDescription)
         }
     }
 
-    // MARK: Helpers
+    // MARK: Scanning
 
-    private func documentFolders(in archive: URL) throws -> [URL] {
-        guard FileManager.default.directoryExists(at: archive) else { return [] }
-        // Hidden entries stay visible here; the year and untagged folders are never hidden themselves.
-        return try FileManager.default.contentsOfDirectory(at: archive, includingPropertiesForKeys: nil, options: [.skipsSubdirectoryDescendants])
-            .filter(\.hasDirectoryPath)
-            .filter { $0.lastPathComponent.isNumeric || $0.lastPathComponent == "untagged" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    private func archiveFolders(in base: URL) -> [URL] {
+        let contents = (try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
+        return contents.filter { $0.hasDirectoryPath && Self.isArchiveFolder($0.lastPathComponent) }
     }
 
-    /// Every file below `folder`, hidden ones included: `skipsHiddenFiles` would drop the `.icloud` placeholders.
-    private func entries(in folder: URL) -> [Entry] {
-        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants]) else { return [] }
-        var result: [Entry] = []
+    private static func isArchiveFolder(_ name: String) -> Bool {
+        name.isNumeric || name == "untagged"
+    }
+
+    /// Every document below the archive root, hidden files included: `skipsHiddenFiles` would drop the `.icloud` placeholders.
+    /// A walk error aborts instead of silently skipping part of the archive.
+    private func scan(_ archive: URL) throws -> Scan {
+        let base = Self.canonical(archive)
+        guard FileManager.default.directoryExists(at: base) else { return Scan() }
+
+        var walkError: (any Error)?
+        guard let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants], errorHandler: { _, error in
+            walkError = error
+            return false
+        }) else { return Scan() }
+
+        var scan = Scan()
         for case let url as URL in enumerator {
             if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { continue }
-            result.append(classify(url))
+            let top = String(url.path.dropFirst(base.path.count)).split(separator: "/").first.map(String.init) ?? ""
+            let inArchiveFolder = Self.isArchiveFolder(top) && url.deletingLastPathComponent() != base
+            classify(url, inArchiveFolder: inArchiveFolder, into: &scan)
         }
-        return result
+        if let walkError { throw walkError }
+        scan.documents.sort { $0.path < $1.path }
+        return scan
     }
 
-    private func classify(_ url: URL) -> Entry {
+    private func classify(_ url: URL, inArchiveFolder: Bool, into scan: inout Scan) {
         let name = url.lastPathComponent
-        guard name.hasPrefix(".") else { return .document(url) }
+        let isPDF = url.pathExtension.lowercased() == "pdf"
 
-        if name.hasSuffix(".icloud"), name.count > ".icloud".count + 1 {
-            let original = String(name.dropFirst().dropLast(".icloud".count))
-            return .placeholder(original: url.deletingLastPathComponent().appending(path: original, directoryHint: .notDirectory))
+        guard name.hasPrefix(".") else {
+            // Outside the year and untagged folders only PDFs count as archive documents.
+            if inArchiveFolder || isPDF { scan.documents.append(url) }
+            return
         }
-        // Other hidden files (.DS_Store, ._*, ...) are no documents and stay where they are, unless
-        // they are PDFs: a hidden PDF is still a document.
-        return url.pathExtension.lowercased() == "pdf" && !name.hasPrefix("._") ? .document(url) : .ignored
+        if name.hasSuffix(".icloud"), name.count > ".icloud".count + 1 {
+            let original = URL(filePath: String(name.dropFirst().dropLast(".icloud".count)))
+            if inArchiveFolder || original.pathExtension.lowercased() == "pdf" {
+                scan.placeholders.append(url.deletingLastPathComponent().appending(path: original.lastPathComponent, directoryHint: .notDirectory))
+            }
+            return
+        }
+        // Other hidden files (.DS_Store, ._*, ...) are no documents, but a hidden PDF is.
+        if inArchiveFolder, isPDF, !name.hasPrefix("._") { scan.documents.append(url) }
     }
 
     /// Removes `folder` and its subfolders only when nothing but Finder metadata is left in them.
     @discardableResult
-    private func pruneEmptyFolders(_ folder: URL, fileManager: FileManager) -> Bool {
+    private func pruneEmptyFolders(_ folder: URL) -> Bool {
+        let fileManager = FileManager.default
         guard let children = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: []) else { return false }
         var isEmpty = true
         for child in children {
             if (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                if !pruneEmptyFolders(child, fileManager: fileManager) { isEmpty = false }
+                if !pruneEmptyFolders(child) { isEmpty = false }
             } else if child.lastPathComponent == ".DS_Store" {
                 try? fileManager.removeItem(at: child)
             } else {

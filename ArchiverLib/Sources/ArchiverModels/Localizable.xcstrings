@@ -67,61 +67,6 @@
         }
       }
     },
-    "Documents not fully downloaded: %lld" : {
-      "comment" : "Alert message with the count of documents that are not downloaded.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht vollständig geladene Dokumente: %lld"
-          }
-        }
-      }
-    },
-    "Documents with conflicting versions: %lld" : {
-      "comment" : "Alert message with the count of documents with iCloud conflicts.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dokumente mit Versionskonflikten: %lld"
-          }
-        }
-      }
-    },
-    "Downloads were started. Resolve the conflicts in the Files app or Finder, wait until all documents are downloaded and try again." : {
-      "comment" : "Alert hint when the storage switch is refused because of conflicts.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Downloads wurden gestartet. Löse die Konflikte in der Dateien-App oder im Finder, warte bis alle Dokumente geladen sind und versuche es erneut."
-          }
-        }
-      }
-    },
-    "Downloads were started. Try again when all documents are downloaded." : {
-      "comment" : "Alert hint when the storage switch is refused because of missing downloads.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Downloads wurden gestartet. Versuche es erneut, sobald alle Dokumente geladen sind."
-          }
-        }
-      }
-    },
-    "The old storage location stays active and nothing was deleted. %lld documents were already moved and %lld are still in place; trying again moves the rest." : {
-      "comment" : "Alert hint after a storage switch failed half-way.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der alte Speicherort bleibt aktiv, es wurde nichts gelöscht. %lld Dokumente wurden schon verschoben, %lld liegen noch am alten Ort; ein neuer Versuch verschiebt den Rest."
-          }
-        }
-      }
-    },
     "The storage location was not changed" : {
       "comment" : "Title of the alert when switching the storage location was stopped.",
       "localizations" : {
@@ -133,13 +78,276 @@
         }
       }
     },
+    "The storage location was changed" : {
+      "comment" : "Title of the alert when the switch worked but old copies remain.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicherort wurde geändert"
+          }
+        }
+      }
+    },
+    "Documents not fully downloaded: %lld" : {
+      "comment" : "Count of documents that are not downloaded.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld document is not fully downloaded"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld documents are not fully downloaded"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokument ist nicht vollständig geladen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokumente sind nicht vollständig geladen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Documents with conflicting versions: %lld" : {
+      "comment" : "Count of documents with iCloud conflicts.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld document has conflicting versions"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld documents have conflicting versions"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokument hat Versionskonflikte"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokumente haben Versionskonflikte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Documents added while copying: %lld" : {
+      "comment" : "Count of documents that appeared in the old archive during the switch.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld document was added while copying"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld documents were added while copying"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokument wurde während des Kopierens hinzugefügt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokumente wurden während des Kopierens hinzugefügt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Documents left at the old location: %lld" : {
+      "comment" : "Count of duplicates left at the old location.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld document could not be deleted at the old location"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld documents could not be deleted at the old location"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokument konnte am alten Ort nicht gelöscht werden"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dokumente konnten am alten Ort nicht gelöscht werden"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "These documents could not be moved: %@" : {
-      "comment" : "Alert message with the names of documents that failed to move.",
+      "comment" : "Names of documents that failed to move.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Dokumente konnten nicht verschoben werden: %@"
+          }
+        }
+      }
+    },
+    "The new location is the same folder as the current one, or lies inside it." : {
+      "comment" : "Alert message for identical or nested storage locations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der neue Ort ist derselbe Ordner wie der aktuelle oder liegt darin."
+          }
+        }
+      }
+    },
+    "The current archive folder cannot be reached. Is its drive connected?" : {
+      "comment" : "Alert message when the custom archive folder is missing.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der aktuelle Archivordner ist nicht erreichbar. Ist das Laufwerk verbunden?"
+          }
+        }
+      }
+    },
+    "Downloads were started. Resolve the conflicts in the Files app or Finder, wait until all documents are downloaded and try again." : {
+      "comment" : "Hint when the storage switch is refused because of conflicts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Downloads wurden gestartet. Löse die Konflikte in der Dateien-App oder im Finder, warte bis alle Dokumente geladen sind und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Downloads were started. Try again when all documents are downloaded." : {
+      "comment" : "Hint when the storage switch is refused because of missing downloads.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Downloads wurden gestartet. Versuche es erneut, sobald alle Dokumente geladen sind."
+          }
+        }
+      }
+    },
+    "The old storage location stays active and every document is still there. Please try again." : {
+      "comment" : "Hint after a failed storage switch.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der alte Speicherort bleibt aktiv und alle Dokumente sind noch da. Bitte versuche es erneut."
+          }
+        }
+      }
+    },
+    "Choose a different folder." : {
+      "comment" : "Hint for identical storage locations.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen anderen Ordner."
+          }
+        }
+      }
+    },
+    "Connect the drive or choose another location in the Settings first." : {
+      "comment" : "Hint when the custom archive folder is missing.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde das Laufwerk oder wähle zuerst einen anderen Speicherort in den Einstellungen."
+          }
+        }
+      }
+    },
+    "All documents were copied and verified. The remaining copies at the old location can be deleted there manually." : {
+      "comment" : "Hint when old copies could not be deleted.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Dokumente wurden kopiert und geprüft. Die übrigen Kopien am alten Ort können dort von Hand gelöscht werden."
           }
         }
       }
