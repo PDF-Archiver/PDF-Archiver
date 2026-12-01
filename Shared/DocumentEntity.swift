@@ -54,9 +54,6 @@ public struct DocumentEntity: AppEntity {
 
 extension DocumentEntity: IndexedEntity {
     public var attributeSet: CSSearchableItemAttributeSet {
-        Document(
-            id: id, url: url, date: date, specification: specification,
-            tags: tags, isTagged: isTagged, sizeInBytes: 0, downloadStatus: 0
-        ).searchableAttributes
+        Document.searchableAttributes(id: id, filename: url.lastPathComponent, date: date, specification: specification, tags: tags)
     }
 }
