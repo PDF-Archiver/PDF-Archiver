@@ -246,6 +246,11 @@ extension NSMetadataItem: nonisolated Log {
         // undownloaded item return stub data.
         let normalizedUrl = documentUrl.normalized()
         guard let id = normalizedUrl.uniqueId() else {
+            // A file deleted or moved between the query and this read is no error.
+            if !FileManager.default.fileExists(atPath: documentUrl.path) {
+                log.info("Skipping a file that disappeared while reading its metadata.")
+                return nil
+            }
             log.errorAndAssert("Could not fetch unique id from url.")
             return nil
         }

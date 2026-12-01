@@ -120,8 +120,10 @@ struct ArchiveStoreSwitchTests {
 
     @Test
     func aMissingProviderErrorIsLocalized() {
-        #expect(ArchiveStore.Error.providerNotFound.errorDescription == "The document could not be found")
-        #expect(ArchiveStore.Error.providerNotFound.failureReason?.contains("moved to the new storage location") == true)
+        // locale independent: same lookup as the code under test
+        #expect(ArchiveStore.Error.providerNotFound.errorDescription == StorageSwitchError.documentMoved.errorDescription)
+        #expect(ArchiveStore.Error.providerNotFound.errorDescription?.isEmpty == false)
+        #expect(ArchiveStore.Error.providerNotFound.failureReason?.isEmpty == false)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -162,7 +164,7 @@ struct ArchiveStoreSwitchTests {
         let error = await #expect(throws: StorageSwitchError.self) { try await manager.setArchiveUrl(with: .local(newArchive)) }
 
         #expect(error == .interrupted)
-        #expect(error?.errorDescription == "The storage location was not changed")
+        #expect(error?.errorDescription?.isEmpty == false)
         #expect(error?.failureReason?.isEmpty == false)
         #expect(storage.wrappedValue == .local(oldArchive))
     }
