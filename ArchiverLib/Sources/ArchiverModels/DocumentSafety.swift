@@ -14,6 +14,24 @@ public enum DocumentSafetyError: Error, Equatable {
     case copyVerificationFailed
 }
 
+extension DocumentSafetyError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .notFullyDownloaded: String(localized: "The document is not fully downloaded", bundle: #bundle)
+        case .hasConflictVersions: String(localized: "The document has conflicting versions in iCloud", bundle: #bundle)
+        case .copyVerificationFailed: String(localized: "The copy of the document could not be verified", bundle: #bundle)
+        }
+    }
+
+    public var recoverySuggestion: String? {
+        switch self {
+        case .notFullyDownloaded: String(localized: "The latest version is being downloaded from iCloud. Please try again in a moment.", bundle: #bundle)
+        case .hasConflictVersions: String(localized: "The document was not moved so that no version is lost. Resolve the conflict in the Files app or Finder and try again.", bundle: #bundle)
+        case .copyVerificationFailed: String(localized: "The original was kept. Please try again.", bundle: #bundle)
+        }
+    }
+}
+
 /// Guards that run before a document is read, moved or deleted.
 public enum DocumentSafety {
 

@@ -101,4 +101,10 @@ struct DocumentSafetyTests {
         try DocumentSafety.verifyCopy(of: Data("same".utf8), at: url)
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
+
+    @Test(arguments: [DocumentSafetyError.notFullyDownloaded, .hasConflictVersions, .copyVerificationFailed])
+    func everyRefusalExplainsItselfToTheUser(error: DocumentSafetyError) {
+        #expect(error.errorDescription?.isEmpty == false)
+        #expect(error.recoverySuggestion?.isEmpty == false)
+    }
 }

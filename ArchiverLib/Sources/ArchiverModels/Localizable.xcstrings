@@ -1,0 +1,72 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "The document is not fully downloaded" : {
+      "comment" : "Title of the alert when a document is only in iCloud or outdated locally.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Dokument ist nicht vollständig heruntergeladen"
+          }
+        }
+      }
+    },
+    "The latest version is being downloaded from iCloud. Please try again in a moment." : {
+      "comment" : "Alert message when a document is not fully downloaded.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die neueste Version wird aus iCloud geladen. Bitte versuche es gleich noch einmal."
+          }
+        }
+      }
+    },
+    "The document has conflicting versions in iCloud" : {
+      "comment" : "Title of the alert when iCloud holds conflict versions.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Dokument hat widersprüchliche Versionen in iCloud"
+          }
+        }
+      }
+    },
+    "The document was not moved so that no version is lost. Resolve the conflict in the Files app or Finder and try again." : {
+      "comment" : "Alert message when iCloud holds conflict versions.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Dokument wurde nicht verschoben, damit keine Version verloren geht. Löse den Konflikt in der Dateien-App oder im Finder und versuche es erneut."
+          }
+        }
+      }
+    },
+    "The copy of the document could not be verified" : {
+      "comment" : "Title of the alert when a copied document differs from the original.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kopie des Dokuments konnte nicht überprüft werden"
+          }
+        }
+      }
+    },
+    "The original was kept. Please try again." : {
+      "comment" : "Alert message when a copied document differs from the original.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Original wurde behalten. Bitte versuche es erneut."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.1"
+}
