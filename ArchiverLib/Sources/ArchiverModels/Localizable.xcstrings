@@ -66,6 +66,83 @@
           }
         }
       }
+    },
+    "Documents not fully downloaded: %lld" : {
+      "comment" : "Alert message with the count of documents that are not downloaded.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht vollständig geladene Dokumente: %lld"
+          }
+        }
+      }
+    },
+    "Documents with conflicting versions: %lld" : {
+      "comment" : "Alert message with the count of documents with iCloud conflicts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokumente mit Versionskonflikten: %lld"
+          }
+        }
+      }
+    },
+    "Downloads were started. Resolve the conflicts in the Files app or Finder, wait until all documents are downloaded and try again." : {
+      "comment" : "Alert hint when the storage switch is refused because of conflicts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Downloads wurden gestartet. Löse die Konflikte in der Dateien-App oder im Finder, warte bis alle Dokumente geladen sind und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Downloads were started. Try again when all documents are downloaded." : {
+      "comment" : "Alert hint when the storage switch is refused because of missing downloads.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Downloads wurden gestartet. Versuche es erneut, sobald alle Dokumente geladen sind."
+          }
+        }
+      }
+    },
+    "The old storage location stays active and nothing was deleted. %lld documents were already moved and %lld are still in place; trying again moves the rest." : {
+      "comment" : "Alert hint after a storage switch failed half-way.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der alte Speicherort bleibt aktiv, es wurde nichts gelöscht. %lld Dokumente wurden schon verschoben, %lld liegen noch am alten Ort; ein neuer Versuch verschiebt den Rest."
+          }
+        }
+      }
+    },
+    "The storage location was not changed" : {
+      "comment" : "Title of the alert when switching the storage location was stopped.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicherort wurde nicht geändert"
+          }
+        }
+      }
+    },
+    "These documents could not be moved: %@" : {
+      "comment" : "Alert message with the names of documents that failed to move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Dokumente konnten nicht verschoben werden: %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

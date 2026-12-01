@@ -76,36 +76,12 @@ actor PathManager: Log {
             return
         }
 
-        let contents = try fileManager.contentsOfDirectory(at: oldArchiveUrl, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
-            .filter(\.hasDirectoryPath)
-            .filter { folderUrl in
-                folderUrl.lastPathComponent.isNumeric || folderUrl.lastPathComponent == "untagged"
-            }
+        // The old archive stays active unless every document is verified at the new location.
+        let migration = StorageMigration()
+        try migration.preflight(archive: oldArchiveUrl)
+        try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl)
 
-        var moveError: (any Error)?
-        for folder in contents {
-            let destination = newArchiveUrl.appendingPathComponent(folder.lastPathComponent)
-
-            do {
-                if fileManager.directoryExists(at: destination) {
-                    try fileManager.moveContents(of: folder, to: destination)
-                } else {
-                    try fileManager.moveItem(at: folder, to: destination)
-                }
-            } catch {
-                // we do not want to abort the move process - save error and show it later
-                moveError = error
-            }
-        }
-
-        // Save the new path even if some folders could not be moved: the user chose the
-        // new location and should continue working there - the error below only informs
-        // about the documents that were left behind at the old location.
         self.$archivePathType.withLock { $0 = type }
-
-        if let moveError {
-            throw moveError
-        }
     }
 }
 
