@@ -11,7 +11,7 @@ public enum SafetySwitch {
     /// UserDefaults key of ``keepOriginals``.
     public static let keepOriginalsKey = "keepOriginalsAfterImport"
 
-    /// When `true`, an import never deletes its source: staged files move to a `Retained` folder and a
+    /// When `true`, an import never deletes its source: staged files move to `RetainedOriginals` in Application Support and a
     /// document moved between storage providers stays at its source.
     public static var keepOriginals: Bool {
         UserDefaults.standard.bool(forKey: keepOriginalsKey)

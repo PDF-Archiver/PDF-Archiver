@@ -512,14 +512,6 @@ public actor DocumentProcessor {
     ///   if OCR failed.
     @concurrent
     static func addOcrTextLayer(at url: URL, config: ProcessingConfig, force: Bool = false) async -> Bool {
-        // The file is rewritten in place: only a current version without iCloud conflicts may be.
-        // A refused file is skipped, not stamped, so a later pass retries it.
-        do {
-            try DocumentSafety.ensureRewritable(url)
-        } catch {
-            Logger.ocrProcessing.notice("Skipping OCR, document not safe to rewrite", metadata: ["document": "\(LogRedact.token(url))", "reason": "\(error)"])
-            return false
-        }
         guard let pdf = PDFDocument(url: url) else {
             Logger.ocrProcessing.debug("Could not open PDF", metadata: ["document": "\(LogRedact.token(url))"])
             return false
@@ -533,6 +525,15 @@ public actor DocumentProcessor {
                version >= config.ocrEngineVersion {
                 return false
             }
+        }
+
+        // The file is rewritten in place: only a current version without iCloud conflicts may be.
+        // A refused file is skipped, not stamped, so a later pass retries it.
+        do {
+            try DocumentSafety.ensureRewritable(url)
+        } catch {
+            Logger.ocrProcessing.debug("Skipping OCR, document not safe to rewrite", metadata: ["document": "\(LogRedact.token(url))", "reason": "\(error)"])
+            return false
         }
 
         Logger.ocrProcessing.info("OCR processing", metadata: ["document": "\(LogRedact.token(url))"])
@@ -575,6 +576,7 @@ public actor DocumentProcessor {
             // A manual run must leave the file byte-identical instead, because
             // `pdf` may already hold partially replaced pages at this point.
             guard !force else { return false }
+            guard (try? DocumentSafety.ensureRewritable(url)) != nil else { return false }
             _ = PDFMetadata.markAsProcessed(pdf, marker: config.processedMarker, version: config.ocrEngineVersion, writeTo: url)
             return false
         }

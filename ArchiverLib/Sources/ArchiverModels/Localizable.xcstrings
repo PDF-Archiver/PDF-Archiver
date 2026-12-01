@@ -34,13 +34,13 @@
         }
       }
     },
-    "The document was not moved so that no version is lost. Resolve the conflict in the Files app or Finder and try again." : {
+    "The document was not changed so that no version is lost. Resolve the conflict in the Files app or Finder and try again." : {
       "comment" : "Alert message when iCloud holds conflict versions.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Dokument wurde nicht verschoben, damit keine Version verloren geht. Löse den Konflikt in der Dateien-App oder im Finder und versuche es erneut."
+            "value" : "Das Dokument wurde nicht geändert, damit keine Version verloren geht. Löse den Konflikt in der Dateien-App oder im Finder und versuche es erneut."
           }
         }
       }

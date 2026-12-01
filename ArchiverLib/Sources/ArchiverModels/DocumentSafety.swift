@@ -26,7 +26,7 @@ extension DocumentSafetyError: LocalizedError {
     public var recoverySuggestion: String? {
         switch self {
         case .notFullyDownloaded: String(localized: "The latest version is being downloaded from iCloud. Please try again in a moment.", bundle: #bundle)
-        case .hasConflictVersions: String(localized: "The document was not moved so that no version is lost. Resolve the conflict in the Files app or Finder and try again.", bundle: #bundle)
+        case .hasConflictVersions: String(localized: "The document was not changed so that no version is lost. Resolve the conflict in the Files app or Finder and try again.", bundle: #bundle)
         case .copyVerificationFailed: String(localized: "The original was kept. Please try again.", bundle: #bundle)
         }
     }

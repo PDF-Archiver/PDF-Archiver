@@ -179,7 +179,11 @@ public actor ArchiveStore: Log {
             // Copy, then delete the source: a conflict version would be dropped with it.
             try DocumentSafety.ensureRewritable(url)
         } else {
-            try DocumentSafety.ensureAvailable(url, for: writesMetadata ? .rewrite : .moveOrDelete)
+            if writesMetadata {
+                try DocumentSafety.ensureRewritable(url)
+            } else {
+                try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
+            }
         }
 
         // Never replace another document: a taken name gets a numeric suffix instead.
