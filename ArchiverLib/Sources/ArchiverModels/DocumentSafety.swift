@@ -78,6 +78,7 @@ public enum DocumentSafety {
         switch use {
         case .moveOrDelete:
             guard status == .current || status == .downloaded else { throw DocumentSafetyError.notFullyDownloaded }
+
         case .rewrite:
             // `.downloaded` means a newer version exists in the cloud: writing would drop that one.
             guard status == .current, !isDownloading else { throw DocumentSafetyError.notFullyDownloaded }
