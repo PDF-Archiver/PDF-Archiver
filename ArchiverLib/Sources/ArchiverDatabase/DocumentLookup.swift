@@ -16,7 +16,7 @@ public enum DocumentLookup {
     public static func documents(ids: [Document.ID]) async throws -> [Document] {
         @Dependency(\.defaultDatabase) var database
         return try await database.read { db in
-            try ids.compactMap { try Document.find($0).fetchOne(db) }
+            try ids.compactMap { try Document.find($0).where(\.isTagged).fetchOne(db) }
         }
     }
 
@@ -29,9 +29,12 @@ public enum DocumentLookup {
 
     public static func matching(_ text: String, limit: Int = 50) async throws -> [Document] {
         @Dependency(\.defaultDatabase) var database
-        let pattern = "%\(Document.escapedForLike(text))%"
+        // Slugified like the archive search: filenames are slugified too.
+        let slug = text.slugified(withSeparator: "-")
+        guard !slug.isEmpty else { return [] }
+        let pattern = "%\(Document.escapedForLike(slug))%"
         return try await database.read { db in
-            try Document.where { $0.filename.like(pattern, escape: "\\") }
+            try Document.where { $0.isTagged && $0.filename.like(pattern, escape: "\\") }
                 .order { $0.date.desc() }
                 .limit(limit)
                 .fetchAll(db)

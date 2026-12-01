@@ -321,8 +321,8 @@ struct AppFeature {
                 )
 
             case .onOpenDocumentURL(let documentId):
-                // A stale link or Spotlight entry may name a document that is gone, or - after the
-                // read model was rebuilt - another one; only an existing document is opened.
+                // A stale link or Spotlight entry may name a document that is gone or was renamed
+                // (a path-hashed ID follows the file name); only an existing document is opened.
                 let exists = withErrorReporting { try database.read { try Document.find(documentId).fetchOne($0) } }.flatMap(\.self) != nil
                 guard exists else { return .none }
                 state.selectedTab = .search

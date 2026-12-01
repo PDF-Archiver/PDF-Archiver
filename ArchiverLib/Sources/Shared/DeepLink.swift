@@ -6,6 +6,7 @@
 //
 
 import AppIntents
+import Foundation
 
 public enum DeepLink: String, CaseIterable {
     case scan, scanAndShare
@@ -30,4 +31,9 @@ public enum DeepLink: String, CaseIterable {
               let id = Int(idString) else { return nil }
         return id
     }
+}
+
+public extension Notification.Name {
+    /// Posted when the set of documents the Shortcuts picker suggests changed.
+    static let suggestedDocumentsDidChange = Notification.Name("PDFArchiver.suggestedDocumentsDidChange")
 }

@@ -23,7 +23,7 @@ struct SpotlightIndexPlanTests {
     @Test
     func theFirstSyncStartsFromAnEmptyIndex() {
         let plan = SpotlightIndexPlan.make(previous: nil, documents: [document(1, "a"), document(2, "b")])
-        #expect(plan.deletesAll)
+        #expect(plan.rebuilds)
         #expect(plan.changedDocuments.count == 2)
     }
 
@@ -31,7 +31,7 @@ struct SpotlightIndexPlanTests {
     func laterSyncsOnlyTouchChangesAndRemovals() {
         let first = SpotlightIndexPlan.make(previous: nil, documents: [document(1, "a"), document(2, "b"), document(3, "c")])
         let plan = SpotlightIndexPlan.make(previous: first.fingerprints, documents: [document(1, "a"), document(2, "renamed")])
-        #expect(!plan.deletesAll)
+        #expect(!plan.rebuilds)
         #expect(plan.removedIDs == ["3"])
         #expect(plan.changedDocuments.map(\.id) == [2])
     }

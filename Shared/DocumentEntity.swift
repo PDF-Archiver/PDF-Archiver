@@ -7,11 +7,9 @@
 
 import AppIntents
 import ArchiverModels
-import CoreSpotlight
-import Shared
 
 /// An archived PDF document exposed to the system as an App Entity,
-/// enabling Shortcuts automations, Spotlight search, and Siri integration.
+/// enabling Shortcuts automations and Siri integration.
 public struct DocumentEntity: AppEntity {
     public static var typeDisplayRepresentation: TypeDisplayRepresentation {
         TypeDisplayRepresentation(name: LocalizedStringResource("Document"))
@@ -49,11 +47,5 @@ public struct DocumentEntity: AppEntity {
         self.specification = document.specification
         self.tags = document.tags
         self.isTagged = document.isTagged
-    }
-}
-
-extension DocumentEntity: IndexedEntity {
-    public var attributeSet: CSSearchableItemAttributeSet {
-        Document.searchableAttributes(id: id, filename: url.lastPathComponent, date: date, specification: specification, tags: tags)
     }
 }
