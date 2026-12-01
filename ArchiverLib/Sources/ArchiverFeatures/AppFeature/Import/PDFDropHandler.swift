@@ -5,9 +5,9 @@
 //  Created by Julian Kahnert on 06.06.24.
 //
 
-import ArchiverDocumentProcessing
+import ArchiverModels
 import Dependencies
-import OSLog
+import Logging
 import PDFKit
 import Shared
 import SwiftUI
@@ -20,6 +20,12 @@ final class PDFDropHandler: Log {
 
     private(set) var documentProcessingState: DropButton.ButtonState = .noDocument
     var isImporting = false
+    /// Number of import requests currently queued in the processor. Derived
+    /// from the processor's progress events, so the button state reflects the
+    /// real background queue (including staged Share Extension imports).
+    private var queuedCount = 0
+    /// Returns the button from `.finished` to `.noDocument` after a short delay.
+    @ObservationIgnored private var resetTask: Task<Void, Never>?
 
     func startImport() {
         documentProcessingState = .processing
@@ -33,76 +39,108 @@ final class PDFDropHandler: Log {
 
     func handleImport(of url: URL) async throws {
         documentProcessingState = .processing
-        try await handle(input: url as any NSSecureCoding)
+        do {
+            try await handle(input: url as any NSSecureCoding)
+        } catch {
+            // The caller shows the error; the button must not keep spinning behind the alert.
+            await finishDropHandling()
+            throw error
+        }
         await finishDropHandling()
     }
 
-    @StorageActor
-    private func handle(input item: any NSSecureCoding) async throws {
+    @concurrent
+    nonisolated private func handle(input item: any NSSecureCoding) async throws {
         if let data = item as? Data {
             if let pdf = PDFDocument(data: data) {
-                handle(pdf: pdf)
+                await handle(pdf: pdf)
             } else if let image = PlatformImage(data: data) {
-                handle(image: image)
+                await handle(image: image)
             }
-
         } else if let url = item as? URL {
+            var pdf: PDFDocument?
+            var image: PlatformImage?
             try url.securityScope { url in
-                if let pdf = PDFDocument(url: url) {
-                    handle(pdf: pdf)
-                    return
+                if let document = PDFDocument(url: url) {
+                    pdf = document
                 } else if let data = try Data(contentsOf: url) as Data?,
-                          let image = PlatformImage(data: data) {
-                    handle(image: image)
+                          let loadedImage = PlatformImage(data: data) {
+                    image = loadedImage
                 } else {
                     Logger.pdfDropHandler.errorAndAssert("Could not handle url")
                 }
             }
-
+            if let pdf {
+                await handle(pdf: pdf)
+            } else if let image {
+                await handle(image: image)
+            }
         } else if let image = item as? PlatformImage {
-            handle(image: image)
-
+            await handle(image: image)
         } else if let pdfDocument = item as? PDFDocument {
-            handle(pdf: pdfDocument)
-
+            await handle(pdf: pdfDocument)
         } else {
             Logger.pdfDropHandler.errorAndAssert("Failed to get data")
         }
     }
 
-    @StorageActor
-    private func handle(image: PlatformImage) {
+    nonisolated private func handle(image: PlatformImage) async {
         Logger.pdfDropHandler.info("Handle Image")
-        Task {
-            _ = await documentProcessor.handleImages([image])
-        }
+        _ = await documentProcessor.handleImages([image])
     }
 
-    @StorageActor
-    private func handle(pdf: PDFDocument) {
+    nonisolated private func handle(pdf: PDFDocument) async {
         Logger.pdfDropHandler.info("Handle PDF Document")
-        Task {
-            guard let pdfData = pdf.dataRepresentation() else {
-                Self.log.errorAndAssert("Could not convert PDF document to data")
-                return
-            }
-
-            await documentProcessor.handlePdf(pdfData, pdf.documentURL)
+        guard let pdfData = pdf.dataRepresentation() else {
+            Self.log.errorAndAssert("Could not convert PDF document to data")
+            return
         }
+
+        await documentProcessor.handlePdf(pdfData, pdf.documentURL)
     }
 
     private func finishDropHandling() async {
-        guard documentProcessingState != .noDocument else { return }
+        // pick up anything that was staged but not queued (e.g. files from the
+        // Share Extension)
+        await documentProcessor.processStagedFiles()
 
-        let wasProcessing = documentProcessingState == .processing
-        documentProcessingState = wasProcessing ? .finished : .noDocument
+        // Nothing entered the queue (e.g. the drop failed): reset the button.
+        // Otherwise the progress events drive the state to .finished.
+        if queuedCount == 0, documentProcessingState == .processing {
+            documentProcessingState = .noDocument
+        }
+    }
 
-        guard wasProcessing else { return }
-        await documentProcessor.triggerFolderObservation()
+    /// Drive the drop button from the processor's progress events.
+    ///
+    /// Call from a SwiftUI `.task` so the observation is cancelled when the
+    /// hosting view disappears and runs only for the retained handler
+    /// instance (never for throwaway `@State` default values).
+    func observeProcessingEvents() async {
+        for await event in await documentProcessor.progressEvents() {
+            switch event {
+            case .queued:
+                queuedCount += 1
+                documentProcessingState = .processing
 
-        try? await Task.sleep(for: .seconds(2))
+            case .processing:
+                break
 
-        self.documentProcessingState = .noDocument
+            case .finished, .failed:
+                queuedCount = max(0, queuedCount - 1)
+                guard queuedCount == 0 else { break }
+
+                documentProcessingState = .finished
+                // Its own task: sleeping in this loop would hold back the next `.queued` event.
+                resetTask?.cancel()
+                resetTask = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    guard let self, queuedCount == 0, documentProcessingState == .finished else { return }
+                    documentProcessingState = .noDocument
+                }
+            }
+        }
+        resetTask?.cancel()
     }
 }
 
@@ -135,14 +173,13 @@ extension PDFDropHandler: DropDelegate {
                     let data = try await provider.getItem(for: type)
 
                     guard let data else { continue }
-                    if let pdf = PDFDocument(data: data) {
-                        await handle(pdf: pdf)
-                    } else if let image = PlatformImage(data: data) {
-                        await handle(image: image)
-                    }
+                    // This task runs on the main actor; `handle(input:)` decodes and re-serializes
+                    // the document off it.
+                    try await handle(input: data as any NSSecureCoding)
                 }
             } catch {
-                Logger.pdfDropHandler.errorAndAssert("Received error \(error)")
+                // A file the user dropped can be unreadable; that is not a programmer error.
+                Logger.pdfDropHandler.error("Failed to import dropped item", metadata: ["error": "\(LogRedact.describe(error))"])
             }
             await finishDropHandling()
         }
@@ -156,29 +193,32 @@ extension NSItemProvider {
 
         if let data = item as? Data {
             return data
-
         } else if let url = item as? URL {
-            var data: Data?
-            try url.securityScope { url in
-                if let pdf = PDFDocument(url: url) {
-                    data = pdf.dataRepresentation()
-                } else if let receivedData = try Data(contentsOf: url) as Data? {
-                    data = receivedData
-                } else {
-                    Logger.pdfDropHandler.errorAndAssert("Could not handle url")
-                }
-            }
-            return data
-
+            return try await Self.readData(at: url)
         } else if let image = item as? PlatformImage {
             return image.jpg(quality: 1)
-
         } else if let pdfDocument = item as? PDFDocument {
             return pdfDocument.dataRepresentation()
-
         } else {
             Logger.pdfDropHandler.errorAndAssert("Failed to get data")
             return nil
         }
+    }
+
+    /// `getItem(for:)` runs on its caller's actor - the main actor for a drop - so reading and
+    /// re-serializing the dropped file happens here, off it.
+    @concurrent
+    private static func readData(at url: URL) async throws -> Data? {
+        var data: Data?
+        try url.securityScope { url in
+            if let pdf = PDFDocument(url: url) {
+                data = pdf.dataRepresentation()
+            } else if let receivedData = try Data(contentsOf: url) as Data? {
+                data = receivedData
+            } else {
+                Logger.pdfDropHandler.errorAndAssert("Could not handle url")
+            }
+        }
+        return data
     }
 }

@@ -5,54 +5,51 @@
 //  Created by Julian Kahnert on 13.07.25.
 //
 
+import ArchiverDatabase
 import ArchiverModels
 import ComposableArchitecture
 import Shared
+import SQLiteData
 import SwiftUI
 
 @Reducer
 struct UntaggedDocumentList {
     @ObservableState
     struct State: Equatable {
-        @Shared(.documents) var documents: IdentifiedArrayOf<Document> = []
+        @FetchAll(Document.inbox) var documents: [Document]
         @Shared(.selectedDocumentId) var selectedDocumentId: Int?
         @Shared(.premiumStatus) var premiumStatus: PremiumStatus = .loading
-        var untaggedDocuments: IdentifiedArrayOf<Document> { documents.filter(\.isTagged.flipped) }
         @Presents var documentDetails: DocumentDetails.State?
     }
 
-    enum Action: BindableAction {
-        case binding(BindingAction<State>)
+    enum Action {
+        case selectionChanged(Int?)
         case documentDetails(PresentationAction<DocumentDetails.Action>)
         case delegate(Delegate)
 
         enum Delegate {
             case onCancelIapButtonTapped
+            case onIapPurchaseCompleted
         }
     }
 
     var body: some ReducerOf<Self> {
-        BindingReducer()
-
         Reduce { state, action in
             switch action {
             case .documentDetails:
                 return .none
 
-            case .binding(\.selectedDocumentId):
-                if let selectedDocumentId = state.selectedDocumentId,
-                   let document = Shared(state.$documents[id: selectedDocumentId]) {
-                    state.documentDetails = .init(document: document)
-                    return .run { send in
-                        await send(.documentDetails(.presented(.updateShowInspector(true))))
-                    }
-                } else {
+            case .selectionChanged(let documentId):
+                state.$selectedDocumentId.withLock { $0 = documentId }
+                guard let documentId,
+                      let document = state.documents.first(where: { $0.id == documentId }) else {
                     state.documentDetails = nil
                     return .none
                 }
-
-            case .binding:
-                return .none
+                state.documentDetails = .init(document: document)
+                return .run { send in
+                    await send(.documentDetails(.presented(.updateShowInspector(true))))
+                }
 
             case .delegate:
                 return .none
@@ -70,12 +67,12 @@ struct UntaggedDocumentListView: View {
     var body: some View {
         Group {
             #if os(macOS)
-            if store.untaggedDocuments.isEmpty {
+            if store.documents.isEmpty {
                 ContentUnavailableView(String(localized: "No document", bundle: #bundle),
                                        systemImage: "checkmark.seal",
                                        description: Text("Congratulations! All documents are tagged. 🎉", bundle: #bundle))
             } else {
-                List(store.untaggedDocuments, selection: $store.selectedDocumentId) { document in
+                List(store.documents, selection: Binding(get: { store.selectedDocumentId }, set: { store.send(.selectionChanged($0)) })) { document in
                     Text(document.url.lastPathComponent)
                         .tag(document.id)
                 }
@@ -83,15 +80,17 @@ struct UntaggedDocumentListView: View {
             }
             #else
             if store.premiumStatus == .inactive {
-                IAPView {
+                IAPView(onCancel: {
                     store.send(.delegate(.onCancelIapButtonTapped))
-                }
-            } else if store.untaggedDocuments.isEmpty {
+                }, onPurchaseCompleted: {
+                    store.send(.delegate(.onIapPurchaseCompleted))
+                })
+            } else if store.documents.isEmpty {
                 ContentUnavailableView(String(localized: "No document", bundle: #bundle),
                                        systemImage: "checkmark.seal",
                                        description: Text("Congratulations! All documents are tagged. 🎉", bundle: #bundle))
             } else {
-                List(store.untaggedDocuments, selection: $store.selectedDocumentId) { document in
+                List(store.documents, selection: Binding(get: { store.selectedDocumentId }, set: { store.send(.selectionChanged($0)) })) { document in
                     Text(document.url.lastPathComponent)
                         .tag(document.id)
                 }
@@ -100,21 +99,16 @@ struct UntaggedDocumentListView: View {
         }
         #if os(macOS)
         .sheet(isPresented: .init(get: { store.premiumStatus == .inactive }, set: { _ in }), content: {
-            IAPView {
+            IAPView(onCancel: {
                 store.send(.delegate(.onCancelIapButtonTapped))
-            }
+            }, onPurchaseCompleted: {
+                store.send(.delegate(.onIapPurchaseCompleted))
+            })
+            .presentationSizing(.fitted)
         })
         #endif
         .sensoryFeedback(.selection, trigger: store.selectedDocumentId)
-        .navigationDestination(item: $store.scope(state: \.documentDetails, action: \.documentDetails)) { documentStore in
-            DocumentDetailsView(store: documentStore)
-                .navigationTitle(documentStore.document.specification)
-#if os(macOS)
-                .navigationSubtitle(Text(documentStore.document.date, format: .dateTime.year().month().day()))
-#else
-                .navigationBarTitleDisplayMode(.inline)
-#endif
-        }
+        .documentDetailsDestination(item: $store.scope(\.$documentDetails, action: \.documentDetails))
     }
 }
 

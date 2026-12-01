@@ -1,11 +1,17 @@
+import ArchiverDatabase
 import ArchiverModels
 import ComposableArchitecture
+import Dependencies
+import DependenciesTestSupport
 import Foundation
+import SQLiteData
+import SwiftUI
 import Testing
 
 @testable import ArchiverFeatures
 
 @MainActor
+@Suite(.dependencies { try $0.bootstrapDatabase() })
 struct DocumentInformationFormTests {
     @Test
     func selectDate() async throws {
@@ -25,7 +31,6 @@ struct DocumentInformationFormTests {
         let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
             DocumentInformationForm()
         } withDependencies: {
-            $0.archiveStore.getTagSuggestionsSimilarTo = { _ in [] }
             $0.continuousClock = clock
         }
 
@@ -65,9 +70,8 @@ struct DocumentInformationFormTests {
     func submitTagSearchteam() async throws {
         let store = TestStore(initialState: DocumentInformationForm.State(document: .mock(), suggestedTags: ["first", "second"])) {
             DocumentInformationForm()
-        } withDependencies: {
-            $0.archiveStore.getTagSuggestionsSimilarTo = { _ in ["fitsfirst"] }
         }
+        try await Self.seedTagCompanion()
 
         await store.send(.onTagSearchtermSubmitted) {
             $0.document.tags = ["first"]
@@ -102,7 +106,7 @@ struct DocumentInformationFormTests {
 
     @Test(.disabled("Currently not working"))
     func save() async throws {
-        let document: Document = .mock()
+        let document = ArchiverModels.Document.mock()
         let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
             DocumentInformationForm()
         }
@@ -111,37 +115,86 @@ struct DocumentInformationFormTests {
         await store.receive(.delegate(.saveDocument(document, shouldUpdatePdfMetadata: false)))
     }
 
+    @Test
+    func saveWithoutChangesReturnsFocusToDate() async throws {
+        var state = DocumentInformationForm.State(document: .mock())
+        state.focusedField = .specification
+        let store = TestStore(initialState: state) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.onSaveButtonTapped) {
+            $0.focusedField = .date
+        }
+    }
+
+    // MARK: - Tab Focus Cycle Tests
+
+    @Test
+    func tabCyclesForwardAndWrapsToDate() async throws {
+        var state = DocumentInformationForm.State(document: .mock())
+        state.focusedField = .date
+        let store = TestStore(initialState: state) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.onTabKeyPressed(forward: true)) {
+            $0.focusedField = .specification
+        }
+        await store.send(.onTabKeyPressed(forward: true)) {
+            $0.focusedField = .tags
+        }
+        await store.send(.onTabKeyPressed(forward: true)) {
+            $0.focusedField = .save
+        }
+        await store.send(.onTabKeyPressed(forward: true)) {
+            $0.focusedField = .date
+        }
+    }
+
+    @Test
+    func tabCyclesBackwardsAndWrapsToSave() async throws {
+        var state = DocumentInformationForm.State(document: .mock())
+        state.focusedField = .date
+        let store = TestStore(initialState: state) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.onTabKeyPressed(forward: false)) {
+            $0.focusedField = .save
+        }
+    }
+
+    @Test
+    func tabWithoutFocusStartsAtDate() async throws {
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.onTabKeyPressed(forward: true)) {
+            $0.focusedField = .date
+        }
+    }
+
+    // macOS translates Shift-Tab to U+0019 (NSBackTabCharacter), never `.tab` - the intercepted
+    // key set has to include it or Shift-Tab falls through to AppKit's own key-view movement.
+    @Test
+    func tabCycleModifierInterceptsMacOSShiftTabTranslation() {
+        #expect(TabCycleModifier.interceptedKeys.contains(KeyEquivalent("\u{19}")))
+        #expect(TabCycleModifier.interceptedKeys.contains(.tab))
+    }
+
     // MARK: - Tag Management Tests
 
     @Test
     func addingTagUpdatesDocument() async throws {
-        let clock = TestClock()
-        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock(), suggestedTags: ["invoice"])) {
             DocumentInformationForm()
-        } withDependencies: {
-            $0.archiveStore.getTagSuggestionsSimilarTo = { _ in [] }
-            $0.continuousClock = clock
         }
 
         await store.send(.onTagSuggestionTapped("invoice")) {
+            $0.suggestedTags = []
             $0.document.tags = ["invoice"]
-            $0.isTagSelectionDelayActive = true
-            $0.tagSelectionDelayProgress = 0.0
-        }
-
-        // Advance clock through the 2-second delay timer
-        await clock.advance(by: .seconds(2))
-
-        // Receive all progress updates
-        for step in 1...20 {
-            await store.receive(.updateTagSelectionDelayProgress(Double(step) / 20.0)) {
-                $0.tagSelectionDelayProgress = Double(step) / 20.0
-            }
-        }
-
-        await store.receive(.tagSelectionDelayCompleted) {
-            $0.isTagSelectionDelayActive = false
-            $0.tagSelectionDelayProgress = 0.0
         }
 
         await store.receive(.startUpdatingTagSuggestions)
@@ -162,7 +215,7 @@ struct DocumentInformationFormTests {
     }
 
     @Test
-    func specificationIsLowercase() async throws {
+    func specificationIsLowercase() throws {
         let document = Document.mock(specification: "Test Specification")
         let state = DocumentInformationForm.State(document: document)
 
@@ -214,8 +267,8 @@ struct DocumentInformationFormTests {
             DocumentInformationForm()
         }
 
-        await store.send(.updateTagSuggestions(["suggestion1", "suggestion2"])) {
-            $0.suggestedTags = ["suggestion1", "suggestion2"]
+        await store.send(.updateTagSuggestions(["zebra", "apfel"])) {
+            $0.suggestedTags = ["apfel", "zebra"]
         }
     }
 
@@ -228,7 +281,6 @@ struct DocumentInformationFormTests {
         )) {
             DocumentInformationForm()
         } withDependencies: {
-            $0.archiveStore.getTagSuggestionsSimilarTo = { _ in [] }
             $0.continuousClock = clock
         }
 
@@ -287,6 +339,192 @@ struct DocumentInformationFormTests {
     }
 
     @Test
+    func aiTagSuggestionsAreSortedAlphabetically() async throws {
+        let date = try Date("2025-07-26T15:00:0Z", strategy: .iso8601)
+        let document = Document.mock()
+        let modelTags: Set<String> = ["zebra", "hoodie", "apfel"]
+
+        @Shared(.appleIntelligenceEnabled) var appleIntelligenceEnabled
+        $appleIntelligenceEnabled.withLock { $0 = true }
+
+        let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
+            DocumentInformationForm()
+        } withDependencies: {
+            $0.archiveStore.parseFilename = { _ in (date, nil, nil) }
+            $0.textAnalyser.getTextFrom = { _ in "document text" }
+            $0.textAnalyser.parseDateFrom = { _ in [] }
+            $0.textAnalyser.getFileTagsFrom = { _ in [] }
+            $0.contentExtractorStore.isAvailable = { .available }
+            $0.contentExtractorStore.getDocumentInformation = { _ in
+                .init(specification: "blue hoodie", tags: modelTags)
+            }
+        }
+
+        await store.send(.startUpdatingAllSuggestionsWithAI(document))
+
+        let expectedResult = DocumentInformationForm.DocumentParsingResult(
+            date: date,
+            specification: "blue hoodie",
+            tags: nil,
+            dateSuggestions: [],
+            tagSuggestions: ["apfel", "hoodie", "zebra"])
+        await store.receive(.updateDocumentData(expectedResult)) {
+            $0.document.date = date
+            $0.document.specification = "blue hoodie"
+            $0.suggestedTags = ["apfel", "hoodie", "zebra"]
+        }
+    }
+
+    @Test
+    func onTaskForAnUntaggedDocumentStartsAISuggestions() async throws {
+        let date = try Date("2025-07-26T15:00:0Z", strategy: .iso8601)
+        let document = Document.mock(isTagged: false)
+
+        let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
+            DocumentInformationForm()
+        } withDependencies: {
+            $0.archiveStore.parseFilename = { _ in (date, nil, nil) }
+            $0.textAnalyser.getTextFrom = { _ in nil }
+            $0.textAnalyser.getFileTagsFrom = { _ in [] }
+        }
+
+        await store.send(.onTask) {
+            $0.isLoading = true
+            $0.focusedField = .date
+        }
+
+        await store.receive(.startUpdatingAllSuggestionsWithAI(document))
+
+        let expectedResult = DocumentInformationForm.DocumentParsingResult(
+            date: date,
+            specification: nil,
+            tags: nil,
+            dateSuggestions: nil,
+            tagSuggestions: nil)
+        await store.receive(.updateDocumentData(expectedResult)) {
+            $0.isLoading = false
+            $0.document.date = date
+        }
+    }
+
+    /// Neither the filename nor the text names a date: the document keeps the date it has instead
+    /// of silently getting today's.
+    @Test
+    func parsingWithoutAFoundDateLeavesTheDocumentDateAlone() async throws {
+        let document = Document.mock(date: try Date("2023-05-04T10:00:00Z", strategy: .iso8601), isTagged: false)
+
+        let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
+            DocumentInformationForm()
+        } withDependencies: {
+            $0.archiveStore.parseFilename = { _ in (nil, nil, nil) }
+            $0.textAnalyser.getTextFrom = { _ in nil }
+            $0.textAnalyser.getFileTagsFrom = { _ in [] }
+        }
+
+        await store.send(.startUpdatingAllSuggestionsWithAI(document))
+
+        let expectedResult = DocumentInformationForm.DocumentParsingResult(
+            date: nil,
+            specification: nil,
+            tags: nil,
+            dateSuggestions: nil,
+            tagSuggestions: nil)
+        await store.receive(.updateDocumentData(expectedResult))
+        #expect(store.state.document.date == document.date)
+    }
+
+    /// The model answers seconds after the form opened; whatever the user typed in the meantime
+    /// wins over its late result, field by field.
+    @Test
+    func aLateParsingResultKeepsWhatTheUserTypedMeanwhile() async throws {
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
+            DocumentInformationForm()
+        }
+
+        let typedDate = try Date("2024-03-01T12:00:00Z", strategy: .iso8601)
+        await store.send(.binding(.set(\.document.date, typedDate))) {
+            $0.document.date = typedDate
+        }
+        await store.send(.binding(.set(\.document.specification, "typed"))) {
+            $0.document.specification = "typed"
+        }
+        await store.send(.binding(.set(\.document.tags, ["typed"]))) {
+            $0.document.tags = ["typed"]
+        }
+
+        let parsingResult = DocumentInformationForm.DocumentParsingResult(
+            date: Date(),
+            specification: "parsed",
+            tags: ["parsed"],
+            dateSuggestions: nil,
+            tagSuggestions: ["more"])
+        await store.send(.updateDocumentData(parsingResult)) {
+            $0.suggestedTags = ["more"]
+        }
+    }
+
+    /// A tagged document without tags has nothing to derive suggestions from; the spinner the form
+    /// shows while loading still has to go away.
+    @Test
+    func onTaskForATaggedDocumentWithoutTagsStopsLoading() async throws {
+        let document = Document.mock(tags: [], isTagged: true)
+        let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.onTask) {
+            $0.isLoading = true
+            $0.focusedField = .date
+        }
+
+        await store.receive(.startUpdatingTagSuggestions)
+        await store.receive(.updateTagSuggestions([])) {
+            $0.isLoading = false
+        }
+    }
+
+    @Test
+    func onTaskForATaggedDocumentStartsTagSuggestions() async throws {
+        let document = Document.mock(tags: ["invoice"], isTagged: true)
+        let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.onTask) {
+            $0.isLoading = true
+            $0.focusedField = .date
+        }
+
+        await store.receive(.startUpdatingTagSuggestions)
+        await store.receive(.updateTagSuggestions([])) {
+            $0.isLoading = false
+        }
+    }
+
+    @Test
+    func updateDocumentDataDropsSuggestionsAlreadyOnDocument() async throws {
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
+            DocumentInformationForm()
+        }
+
+        let date = Date()
+        let parsingResult = DocumentInformationForm.DocumentParsingResult(
+            date: date,
+            specification: "invoice-2024",
+            tags: ["invoice", "tax"],
+            dateSuggestions: nil,
+            tagSuggestions: ["Invoice", "business", "tax"]
+        )
+
+        await store.send(.updateDocumentData(parsingResult)) {
+            $0.document.date = date
+            $0.document.specification = "invoice-2024"
+            $0.document.tags = ["invoice", "tax"]
+            $0.suggestedTags = ["business"]
+        }
+    }
+
+    @Test
     func updateDocumentDataWithNilSuggestions() async throws {
         let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
             DocumentInformationForm()
@@ -327,15 +565,15 @@ struct DocumentInformationFormTests {
     @Test
     func multiTagSelectionDelayProgressUpdates() async throws {
         let clock = TestClock()
-        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock(), suggestedTags: ["keep", "tag1"])) {
             DocumentInformationForm()
         } withDependencies: {
-            $0.archiveStore.getTagSuggestionsSimilarTo = { _ in [] }
             $0.continuousClock = clock
         }
 
         // Select first tag
         await store.send(.onTagSuggestionTapped("tag1")) {
+            $0.suggestedTags = ["keep"]
             $0.document.tags = ["tag1"]
             $0.isTagSelectionDelayActive = true
             $0.tagSelectionDelayProgress = 0.0
@@ -368,21 +606,23 @@ struct DocumentInformationFormTests {
         }
 
         await store.receive(.startUpdatingTagSuggestions)
-        await store.receive(.updateTagSuggestions([]))
+        await store.receive(.updateTagSuggestions([])) {
+            $0.suggestedTags = []
+        }
     }
 
     @Test
     func multiTagSelectionDelayCanBeCancelled() async throws {
         let clock = TestClock()
-        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock())) {
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock(), suggestedTags: ["keep", "tag1", "tag2"])) {
             DocumentInformationForm()
         } withDependencies: {
-            $0.archiveStore.getTagSuggestionsSimilarTo = { _ in [] }
             $0.continuousClock = clock
         }
 
         // Select first tag
         await store.send(.onTagSuggestionTapped("tag1")) {
+            $0.suggestedTags = ["keep", "tag2"]
             $0.document.tags = ["tag1"]
             $0.isTagSelectionDelayActive = true
             $0.tagSelectionDelayProgress = 0.0
@@ -400,6 +640,7 @@ struct DocumentInformationFormTests {
 
         // Select another tag, which should cancel the previous timer
         await store.send(.onTagSuggestionTapped("tag2")) {
+            $0.suggestedTags = ["keep"]
             $0.document.tags = ["tag1", "tag2"]
             $0.isTagSelectionDelayActive = true
             $0.tagSelectionDelayProgress = 0.0
@@ -421,6 +662,114 @@ struct DocumentInformationFormTests {
         }
 
         await store.receive(.startUpdatingTagSuggestions)
+        await store.receive(.updateTagSuggestions([])) {
+            $0.suggestedTags = []
+        }
+    }
+
+    @Test
+    func lastSuggestedTagSkipsSelectionDelay() async throws {
+        let clock = TestClock()
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock(), suggestedTags: ["tag1"])) {
+            DocumentInformationForm()
+        } withDependencies: {
+            $0.continuousClock = clock
+        }
+
+        await store.send(.onTagSuggestionTapped("tag1")) {
+            $0.suggestedTags = []
+            $0.document.tags = ["tag1"]
+        }
+
+        await store.receive(.startUpdatingTagSuggestions)
         await store.receive(.updateTagSuggestions([]))
+    }
+
+    @Test
+    func lastSuggestedTagCancelsRunningSelectionDelay() async throws {
+        let clock = TestClock()
+        let store = TestStore(initialState: DocumentInformationForm.State(document: .mock(), suggestedTags: ["tag1", "tag2"])) {
+            DocumentInformationForm()
+        } withDependencies: {
+            $0.continuousClock = clock
+        }
+
+        await store.send(.onTagSuggestionTapped("tag1")) {
+            $0.suggestedTags = ["tag2"]
+            $0.document.tags = ["tag1"]
+            $0.isTagSelectionDelayActive = true
+            $0.tagSelectionDelayProgress = 0.0
+        }
+
+        await clock.advance(by: .seconds(0.1))
+        await store.receive(.updateTagSelectionDelayProgress(0.05)) {
+            $0.tagSelectionDelayProgress = 0.05
+        }
+
+        await store.send(.onTagSuggestionTapped("tag2")) {
+            $0.suggestedTags = []
+            $0.document.tags = ["tag1", "tag2"]
+            $0.isTagSelectionDelayActive = false
+            $0.tagSelectionDelayProgress = 0.0
+        }
+
+        await store.receive(.startUpdatingTagSuggestions)
+        await store.receive(.updateTagSuggestions([]))
+
+        // the timer of the first tag must be gone - otherwise its progress updates arrive here
+        await clock.advance(by: .seconds(2))
+    }
+
+    /// The rule: only documents carrying every picked tag count, the 10 most frequent of their other
+    /// tags win, and those are shown alphabetically.
+    @Test
+    func tagSuggestionsComeFromDocumentsCarryingAllPickedTags() async throws {
+        let picked: Set<String> = ["bike", "garden", "invoice"]
+        // Named against the alphabet, so frequency order and display order differ.
+        let byFrequency = ["zz", "yy", "xx", "ww", "vv", "uu", "tt", "ss", "rr", "qq", "pp", "oo"]
+        var documents: [ArchiverModels.Document] = []
+        var tags: [DocumentTag] = []
+        func add(_ documentTags: [String]) {
+            let id = -1 - documents.count
+            documents.append(Document(id: id, rootKey: "test", url: URL(filePath: "/Archive/2024/doc\(id).pdf"), date: Date(timeIntervalSince1970: 0), specification: "doc", tags: Set(documentTags), isTagged: true, sizeInBytes: 1, downloadStatus: 1))
+            tags += documentTags.map { DocumentTag(documentID: id, tag: $0) }
+        }
+        // Document with index carries the first 13 - n candidates: "zz" ends up on 12 documents, "oo" on 1.
+        for index in 1...12 {
+            add(picked.sorted() + byFrequency.prefix(13 - index))
+        }
+        // Each lacks one picked tag, so "unrelated" must never be suggested despite being the most used tag.
+        for _ in 1...20 {
+            add(["bike", "garden", "unrelated"])
+            add(["invoice", "unrelated"])
+        }
+        @Dependency(\.defaultDatabase) var database
+        try await database.write { [documents, tags] db in
+            try Document.insert { documents }.execute(db)
+            try DocumentTag.insert { tags }.execute(db)
+        }
+
+        var document = Document.mock()
+        document.tags = picked
+        let store = TestStore(initialState: DocumentInformationForm.State(document: document)) {
+            DocumentInformationForm()
+        }
+
+        await store.send(.startUpdatingTagSuggestions)
+        await store.receive(.updateTagSuggestions(Array(byFrequency.prefix(10)))) {
+            $0.suggestedTags = ["qq", "rr", "ss", "tt", "uu", "vv", "ww", "xx", "yy", "zz"]
+        }
+    }
+
+    /// One archived document carrying both tags, so `first` suggests `fitsfirst` next to it.
+    private static func seedTagCompanion() async throws {
+        @Dependency(\.defaultDatabase) var database
+        try await database.write { db in
+            try db.seed {
+                Document(id: -1, rootKey: "test", url: URL(filePath: "/Archive/2024/2024-01-01--doc__first_fitsfirst.pdf"), date: Date(timeIntervalSince1970: 0), specification: "doc", tags: ["first", "fitsfirst"], isTagged: true, sizeInBytes: 10, downloadStatus: 1)
+                DocumentTag(documentID: -1, tag: "first")
+                DocumentTag(documentID: -1, tag: "fitsfirst")
+            }
+        }
     }
 }

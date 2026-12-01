@@ -5,7 +5,9 @@
 //  Created by Julian Kahnert on 22.08.20.
 //
 
+import ArchiverModels
 import Foundation
+import Logging
 
 extension FileManager: Log {
     public func fileExists(at url: URL) -> Bool {
@@ -20,9 +22,9 @@ extension FileManager: Log {
 
     public func createFolderIfNotExists(_ folder: URL) throws {
         if !directoryExists(at: folder) {
-            log.debug("Try to create folder", metadata: ["folder": "\(folder.path)"])
+            log.debug("Try to create folder", metadata: ["folder": "\(LogRedact.shape(folder))"])
             try createDirectory(at: folder, withIntermediateDirectories: true, attributes: nil)
-            log.debug("folder creation success", metadata: ["folder": "\(folder.path)"])
+            log.debug("folder creation success", metadata: ["folder": "\(LogRedact.shape(folder))"])
         }
     }
 
@@ -45,7 +47,7 @@ extension FileManager: Log {
     }
 
     public func getFilesRecursive(at url: URL, with properties: [URLResourceKey]? = nil) -> [URL] {
-        guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: properties) else { return [] }
+        guard let enumerator = Self.default.enumerator(at: url, includingPropertiesForKeys: properties) else { return [] }
 
         var files = [URL]()
         for case let file as URL in enumerator {

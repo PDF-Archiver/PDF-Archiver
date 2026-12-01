@@ -13,7 +13,6 @@ import SwiftUI
 
 @Reducer
 struct AppleIntelligenceSettings {
-    static let maxCustomPromptLength = 1000
 
     @ObservableState
     struct State: Equatable {
@@ -50,11 +49,6 @@ struct AppleIntelligenceSettings {
         BindingReducer()
         Reduce { state, action in
             switch action {
-            case .binding(\.$cacheEnabled):
-                return .run { [enabled = state.cacheEnabled] _ in
-                    await contentExtractorStore.setCacheEnabled(enabled)
-                }
-
             case .binding:
                 return .none
 
@@ -94,6 +88,16 @@ struct AppleIntelligenceSettings {
 struct AppleIntelligenceSettingsView: View {
     @Bindable var store: StoreOf<AppleIntelligenceSettings>
 
+    /// Unreachable below iOS 26 - the custom prompt section renders only while
+    /// the model is available - so the fallback must not cap what is typed.
+    private var maxCustomPromptLength: Int {
+        guard #available(iOS 26, macOS 26, *) else { return .max }
+        return ContentExtractionPromptFactory.maxCustomPromptLength(contextSize: contextSize ?? 4096)
+    }
+
+    /// Set once the context size is loaded; 4096 is used until then.
+    @State private var contextSize: Int?
+
     var body: some View {
         Form {
             Section {
@@ -114,7 +118,7 @@ struct AppleIntelligenceSettingsView: View {
                 if store.availability == .available {
                     Toggle(
                         String(localized: "Use Apple Intelligence", bundle: #bundle),
-                        isOn: $store.appleIntelligenceEnabled
+                        isOn: Binding(store.$appleIntelligenceEnabled)
                     )
                 }
             } footer: {
@@ -131,16 +135,15 @@ struct AppleIntelligenceSettingsView: View {
                               text: Binding(
                                 get: { store.customPrompt ?? "" },
                                 set: { newValue in
-                                    let trimmed = String(newValue.prefix(AppleIntelligenceSettings.maxCustomPromptLength))
-                                    store.customPrompt = trimmed.isEmpty ? nil : trimmed
+                                    let trimmed = String(newValue.prefix(maxCustomPromptLength))
+                                    store.$customPrompt.withLock { $0 = trimmed.isEmpty ? nil : trimmed }
                                 }
                               ),
                               prompt: Text("Optional: Enter your custom prompt additions", bundle: #bundle),
                               axis: .vertical)
                     .lineLimit(1...)
-
                 } footer: {
-                    Text("\(store.customPrompt?.count ?? 0) / \(AppleIntelligenceSettings.maxCustomPromptLength)", bundle: #bundle)
+                    Text("\(store.customPrompt?.count ?? 0) / \(maxCustomPromptLength)", bundle: #bundle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
@@ -153,13 +156,13 @@ struct AppleIntelligenceSettingsView: View {
 
                     Toggle(
                         String(localized: "Use Cache", bundle: #bundle),
-                        isOn: $store.cacheEnabled
+                        isOn: Binding(store.$cacheEnabled)
                     )
 
                     if store.cacheEnabled {
                         Toggle(
                             String(localized: "Background Processing Notifications", bundle: #bundle),
-                            isOn: $store.backgroundNotificationsEnabled
+                            isOn: Binding(store.$backgroundNotificationsEnabled)
                         )
                     }
 
@@ -177,7 +180,6 @@ struct AppleIntelligenceSettingsView: View {
                         }
                     }
                     .disabled(store.isClearingCache || store.cacheEntryCount == 0)
-
                 } footer: {
                     Text("Cache improves performance by storing previously analyzed documents. Cached entries are stored locally and not synced across devices. The system may automatically remove cache files when storage is needed.\n\nWhen background notifications are enabled, you'll receive alerts about cache processing, including duration and number of caches created.", bundle: #bundle)
                         .foregroundStyle(.secondary)
@@ -187,6 +189,10 @@ struct AppleIntelligenceSettingsView: View {
         }
         .formStyle(.grouped)
         .foregroundStyle(.primary)
+        .task {
+            guard #available(iOS 26, macOS 26, *) else { return }
+            contextSize = await ContentExtractorStore.loadContextSize()
+        }
         .onAppear {
             store.send(.onAppear)
         }
@@ -202,6 +208,7 @@ struct AppleIntelligenceSettingsView: View {
                     .font(.subheadline)
             }
             .foregroundStyle(.green)
+
         case .deviceNotCompatible:
             HStack(spacing: 4) {
                 Image(systemName: "xmark.circle.fill")
@@ -209,6 +216,7 @@ struct AppleIntelligenceSettingsView: View {
                     .font(.subheadline)
             }
             .foregroundStyle(.red)
+
         case .unavailable:
             HStack(spacing: 4) {
                 Image(systemName: "exclamationmark.circle.fill")
@@ -216,6 +224,7 @@ struct AppleIntelligenceSettingsView: View {
                     .font(.subheadline)
             }
             .foregroundStyle(.orange)
+
         case .operatingSystemNotCompatible:
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {

@@ -2,34 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Communication Style
+## Where things are
 
-### Pull Requests and Issues
-- Keep PR descriptions **concise and bullet-pointed**
-- Use simple lists without elaborate explanations
-- Focus on what changed, not why (code should be self-explanatory)
-- No emoji (🤖 footer is acceptable)
-- Example format:
-  ```
-  ## Changes
-  - Removed background view from Share Extension
-  - Updated storyboard constraints
-  - Removed corner radius setup
-  ```
-
-### Commit Messages
-- Use conventional commits format: `feat:`, `fix:`, `refactor:`, etc.
-- Keep first line under 72 characters
-- Add brief bullet points in body if needed
-
-### Branch Naming
-- **Always** use `feature/` prefix for all branches
-- This applies to both new features and bug fixes
-- Example: `feature/fix-share-extension-crash`, `feature/add-dark-mode`, `feature/update-dependencies`
-
-### Code Comments
-- **ALL code comments MUST be in English**
-- No exceptions for any programming language files
+- [CODING_STANDARDS.md](CODING_STANDARDS.md): the shared code rules and this repo's own (PR, commit and branch conventions, comments, localization before commit, pitfalls). Read it before writing code.
+- More on how the features work: the project's folder in the knowledge base (the Obsidian vault), under `references/`. Without the vault (a cloud session, CI), go on without it.
 
 ## Project Overview
 
@@ -60,13 +36,17 @@ The core logic is organized into separate SPM targets in `ArchiverLib/`:
   - `Settings`: App settings and premium management
   - `Statistics`: Usage statistics
 
-- **ArchiverStore**: Document storage and folder management
-  - `ArchiveStore`: Main actor-based document repository
+- **ArchiverStore**: The file-system gateway - watching folders, saving, renaming, deleting and downloading. It holds no document state.
+  - `ArchiveStore`: Actor that creates the providers and forwards their snapshots
   - `FolderProvider` protocol with implementations:
     - `ICloudFolderProvider`: iCloud Drive integration
     - `LocalFolderProvider`: Local filesystem
-    - `DemoFolderProvider`: Demo mode (DEBUG only)
   - `DirectoryDeepWatcher`: File system observation
+
+- **ArchiverDatabase**: The SQLite read model every screen reads from
+  - Schema and migrations: `documents`, `documentTags`, `indexerStates`, the `documentTexts` FTS5 index, `documentIndexStates` and `documentSuggestions`
+  - `ArchiveIndexer`: the single writer - reconciles folder snapshots and extracts document text
+  - Query builders: `Document.list(tokens:)`, `Document.rankedSearch(_:)`, `DocumentTag.counts(prefix:)`, `DocumentTag.cooccurring(with:)`
 
 - **ArchiverModels**: Core data models
   - `Document`: Main document model with URL, date, specification, tags
@@ -142,7 +122,7 @@ swift build --triple x86_64-apple-macosx     # Intel
 
 ### Localization Workflow
 
-**CRITICAL**: Always check and update localizations before committing any code changes.
+The rule to check before every commit is in [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
 ```bash
 # 1. Build the project to update localization files
@@ -164,11 +144,6 @@ xcodebuild -workspace PDFArchiver.xcworkspace \
 # - Shared/Resources/de.lproj/Localizable.strings
 ```
 
-**Before every commit:**
-1. Build the project with xcodebuild
-2. Check localization files for stale/untranslated strings
-3. Fix any localization issues
-4. Then commit
 
 ### Testing
 
@@ -247,35 +222,31 @@ asc list-apps
 ### Why AppIntents are in Shared/ not ArchiverLib/
 Swift Package Manager doesn't support App Intents directly, so they must be defined in the main app target. See `Shared/AppIntent.swift` and the comment referencing [this StackOverflow answer](https://stackoverflow.com/a/76976224).
 
+### Private Cloud Compute needs the `Evaluations` scheme
+The `com.apple.developer.private-cloud-compute` entitlement **is granted** for this team,
+but an entitlement belongs to a *process*, not to a test bundle. Run the evaluations
+through the scheme that hosts them in the signed `EvaluationHost` app:
+
+```bash
+xcodebuild test -workspace PDFArchiver.xcworkspace -scheme Evaluations -destination 'platform=macOS'
+```
+
+The `ArchiverLib` scheme and `swift test` both run hostless, so
+`CloudComputeEntitlement.isGranted` is `false` there and any PCC request would
+`fatalError` uncatchably. Always check that flag before sending. `xcodebuild` does not
+forward shell variables into a hosted test process — put `PDF_ARCHIVER_EVAL_CORPUS` into
+the scheme's test environment. See `Evaluations/README.md`.
+
 ### Storage Providers
 The app automatically selects the appropriate `FolderProvider` based on the folder URL:
 - iCloud containers use `ICloudFolderProvider`
 - Local paths use `LocalFolderProvider`
-- Demo mode uses `DemoFolderProvider` (when `UserDefaults` key `demoMode` is set)
 
 ### Document Loading Flow
 1. `ArchiveStore.update()` initializes folder providers
-2. Providers watch for file system changes via `DirectoryDeepWatcher`
-3. Changes stream through `documentsStream` → `AppFeature` → UI updates
-4. TCA's `@Shared(.documents)` propagates state to all features
-
-### Platform-Specific Code
-Use conditional compilation for platform differences:
-```swift
-#if os(iOS)
-// iOS-specific code
-#elseif os(macOS)
-// macOS-specific code
-#endif
-```
-
-## Common Pitfalls
-
-- **Don't** modify `Package.swift` to enable commented-out Swift features (MainActor default isolation, etc.) without checking the linked TCA/Dependencies GitHub issues
-- **Always** use the naming convention helpers (`Document.createFilename()`) when saving documents
-- **Remember** that `ArchiveStore` is an actor - all interactions must be `await`
-- **Use** `@Shared` for state that needs to persist or be accessed across features
-- **Test locale-dependent code** with German locale (`de_DE`) - this is the default test locale per `ArchiverLib.xctestplan`
+2. Providers watch for file system changes via `DirectoryDeepWatcher` and hand full folder snapshots to `ArchiveIndexer`
+3. `ArchiveIndexer` applies a snapshot in chunks of 250 rows, newest first, so the list renders from the first chunk onward
+4. Features observe that database through `@FetchAll`/`@FetchOne`/`@Fetch`
 
 ## CI/CD
 
@@ -286,16 +257,29 @@ GitHub Actions workflow (`.github/workflows/pr.yml`):
 ## Dependencies
 
 Main dependencies (from `ArchiverLib/Package.swift`):
+- `sqlite-data` (v1.12.0): Persistence and query layer for the document read model
+- `swift-structured-queries` (v0.39.2): `@Table`/`@Selection` and the query builders, linked directly by `ArchiverModels`
 - `swift-composable-architecture` (v1.22.3+): State management
 - `swift-dependencies` (v1.10.0+): Dependency injection
 - `swift-sharing` (v2.7.4+): Shared state persistence
 - `AsyncExtensions` (v0.5.4+): Async utilities
 - `swift-async-algorithms` (v1.0.4+): Async sequence algorithms
 
-## Demo Mode
+## Agent skills
 
-Enable demo mode for testing without real file system operations:
-```swift
-UserDefaults.standard.set(true, forKey: "demoMode")
-```
-This switches to `DemoFolderProvider` in DEBUG builds.
+### Issue tracker
+
+Tickets and specs live in GitHub Issues (`gh` CLI): a spec carries the label `spec`; its tickets are local files in `.tickets/<spec-number>/` (git-ignored), deleted once the spec is implemented. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` plus the ADRs, which live in the Obsidian vault, not in this repo: `~/KnowledgeBase/Resources/PDF Archiver/adr/`. They are written in German; a new ADR takes the next number and the sections of the existing ones. See `docs/agents/domain.md`.
+
+- ADR-001: the OCR processed marker carries the engine version, so a version bump retries every document once
+- ADR-002: a page is always re-rasterized for OCR, its embedded image never reused
+- ADR-003: the SQLite database is a derived read model, never a second source of truth
+- ADR-004: visual retrieval (Vision feature prints) is a fallback channel, never the primary one

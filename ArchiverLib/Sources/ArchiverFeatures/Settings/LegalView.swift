@@ -14,21 +14,21 @@ struct LegalView: View {
 
     var body: some View {
             Group {
-                NavigationLink {
+                PageLink {
                     MarkdownView(markdown: String(localized: "TERMS_OF_USE", bundle: #bundle))
                         .navigationTitle(String(localized: "Terms of Use", bundle: #bundle))
                 } label: {
                     Label(String(localized: "Terms of Use", bundle: #bundle), systemImage: "doc.text")
                 }
 
-                NavigationLink {
+                PageLink {
                     MarkdownView(markdown: String(localized: "PRIVACY", bundle: #bundle))
                         .navigationTitle(String(localized: "Privacy", bundle: #bundle))
                 } label: {
                     Label(String(localized: "Privacy", bundle: #bundle), systemImage: "hand.raised")
                 }
 
-                NavigationLink {
+                PageLink {
                     MarkdownView(markdown: String(localized: "IMPRINT", bundle: #bundle))
                         .navigationTitle(Text("Imprint", bundle: #bundle))
                 } label: {
@@ -45,11 +45,13 @@ struct LegalView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                         #endif
                     }
                 }
                 #if os(macOS)
                 .buttonStyle(.link)
+                .focusable(false)
                 #endif
             }
             .foregroundColor(.primary)

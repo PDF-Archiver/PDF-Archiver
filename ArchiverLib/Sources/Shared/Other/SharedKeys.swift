@@ -22,6 +22,8 @@ enum Names: String {
     case multiTagSelectionDelayEnabled = "multi-tag-selection-delay-enabled"
     case ocrEnabled = "ocr-enabled"
     case highlightDetectedDateEnabled = "highlight-detected-date-enabled"
+    case downloadAllForSearch = "download-all-for-search"
+    case settingsPane = "settings-pane"
 
     var id: String { "shared-\(rawValue)" }
 }
@@ -31,29 +33,26 @@ enum Names: String {
 /// `true` if the tutorial was already shown
 public extension SharedKey where Self == AppStorageKey<Bool> {
   static var tutorialShown: Self {
-      appStorage(Names.tutorialShown.id, store: .standard)
+      appStorage(Names.tutorialShown.id)
   }
 }
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var tutorialShown: Self {
+      @Dependency(\.defaultAppStorage) var store
       // try to fetch the value from a previous version
-      let defaultValue = (UserDefaults.standard.value(forKey: "tutorial-v1") as? Bool) ?? false
-      return Self[.appStorage(Names.tutorialShown.id, store: .standard), default: defaultValue]
+      let defaultValue = (store.value(forKey: "tutorial-v1") as? Bool) ?? false
+      return Self[.appStorage(Names.tutorialShown.id), default: defaultValue]
   }
 }
 
 /// Default quality of a the images that will be processed to a PDF document
-public extension SharedKey where Self == AppStorageKey<Float> {
-    static var pdfQuality: Self {
-        appStorage(Names.pdfQuality.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<PDFQuality>.Default {
   static var pdfQuality: Self {
+      @Dependency(\.defaultAppStorage) var store
       let defaultValue: PDFQuality
 
       // try to fetch the value from a previous version
-      if let oldValue = UserDefaults.standard.value(forKey: "pdfQuality") as? Float,
+      if let oldValue = store.value(forKey: "pdfQuality") as? Float,
          oldValue != 0,
         let oldPdfQuality = PDFQuality(rawValue: oldValue) {
           defaultValue = oldPdfQuality
@@ -61,116 +60,81 @@ public extension SharedKey where Self == AppStorageKey<PDFQuality>.Default {
           defaultValue = .lossless
       }
 
-      return Self[.appStorage(Names.pdfQuality.id, store: .standard), default: defaultValue]
+      return Self[.appStorage(Names.pdfQuality.id), default: defaultValue]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var notSaveDocumentTagsAsPDFMetadata: Self {
-        appStorage(Names.notSaveDocumentTagsAsPDFMetadata.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var notSaveDocumentTagsAsPDFMetadata: Self {
+      @Dependency(\.defaultAppStorage) var store
       // try to fetch the value from a previous version
-      let defaultValue = UserDefaults.standard.bool(forKey: "notSaveDocumentTagsAsPDFMetadata")
-      return Self[.appStorage(Names.notSaveDocumentTagsAsPDFMetadata.id, store: .standard), default: defaultValue]
+      let defaultValue = store.bool(forKey: "notSaveDocumentTagsAsPDFMetadata")
+      return Self[.appStorage(Names.notSaveDocumentTagsAsPDFMetadata.id), default: defaultValue]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var documentTagsNotRequired: Self {
-        appStorage(Names.documentTagsNotRequired.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var documentTagsNotRequired: Self {
+      @Dependency(\.defaultAppStorage) var store
       // try to fetch the value from a previous version
-      let defaultValue = UserDefaults.standard.bool(forKey: "documentTagsNotRequired")
-      return Self[.appStorage(Names.documentTagsNotRequired.id, store: .standard), default: defaultValue]
+      let defaultValue = store.bool(forKey: "documentTagsNotRequired")
+      return Self[.appStorage(Names.documentTagsNotRequired.id), default: defaultValue]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var documentSpecificationNotRequired: Self {
-        appStorage(Names.documentSpecificationNotRequired.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var documentSpecificationNotRequired: Self {
+      @Dependency(\.defaultAppStorage) var store
       // try to fetch the value from a previous version
-      let defaultValue = UserDefaults.standard.bool(forKey: "documentSpecificationNotRequired")
-      return Self[.appStorage(Names.documentSpecificationNotRequired.id, store: .standard), default: defaultValue]
+      let defaultValue = store.bool(forKey: "documentSpecificationNotRequired")
+      return Self[.appStorage(Names.documentSpecificationNotRequired.id), default: defaultValue]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var appleIntelligenceEnabled: Self {
-        appStorage(Names.appleIntelligenceEnabled.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var appleIntelligenceEnabled: Self {
-      return Self[.appStorage(Names.appleIntelligenceEnabled.id, store: .standard), default: true]
+      return Self[.appStorage(Names.appleIntelligenceEnabled.id), default: true]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<String?> {
-    static var appleIntelligenceCustomPrompt: Self {
-        appStorage(Names.appleIntelligenceCustomPrompt.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<String?>.Default {
   static var appleIntelligenceCustomPrompt: Self {
-      return Self[.appStorage(Names.appleIntelligenceCustomPrompt.id, store: .standard), default: nil]
+      return Self[.appStorage(Names.appleIntelligenceCustomPrompt.id), default: nil]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var appleIntelligenceCacheEnabled: Self {
-        appStorage(Names.appleIntelligenceCacheEnabled.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var appleIntelligenceCacheEnabled: Self {
-      return Self[.appStorage(Names.appleIntelligenceCacheEnabled.id, store: .standard), default: true]
+      return Self[.appStorage(Names.appleIntelligenceCacheEnabled.id), default: true]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var backgroundCacheNotificationsEnabled: Self {
-        appStorage(Names.backgroundCacheNotificationsEnabled.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var backgroundCacheNotificationsEnabled: Self {
-      return Self[.appStorage(Names.backgroundCacheNotificationsEnabled.id, store: .standard), default: false]
+      return Self[.appStorage(Names.backgroundCacheNotificationsEnabled.id), default: false]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var multiTagSelectionDelayEnabled: Self {
-        appStorage(Names.multiTagSelectionDelayEnabled.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var multiTagSelectionDelayEnabled: Self {
-      return Self[.appStorage(Names.multiTagSelectionDelayEnabled.id, store: .standard), default: true]
+      return Self[.appStorage(Names.multiTagSelectionDelayEnabled.id), default: true]
   }
 
   static var ocrEnabled: Self {
-      return Self[.appStorage(Names.ocrEnabled.id, store: .standard), default: false]
+      return Self[.appStorage(Names.ocrEnabled.id), default: false]
   }
 }
 
-public extension SharedKey where Self == AppStorageKey<Bool> {
-    static var highlightDetectedDateEnabled: Self {
-        appStorage(Names.highlightDetectedDateEnabled.id, store: .standard)
-    }
-}
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var highlightDetectedDateEnabled: Self {
-      return Self[.appStorage(Names.highlightDetectedDateEnabled.id, store: .standard), default: true]
+      return Self[.appStorage(Names.highlightDetectedDateEnabled.id), default: true]
+  }
+}
+
+/// `true` if the background index may download documents that are not on this device yet
+public extension SharedKey where Self == AppStorageKey<Bool>.Default {
+  static var downloadAllForSearch: Self {
+      return Self[.appStorage(Names.downloadAllForSearch.id), default: true]
   }
 }
 
@@ -190,24 +154,27 @@ public extension SharedKey where Self == InMemoryKey<Int?> {
 
 // MARK: file storage
 
-public let documentsFileURL = URL.temporaryDirectory.appending(component: "documents.json")
-
-public extension SharedKey where Self == FileStorageKey<IdentifiedArrayOf<Document>> {
-  static var documents: Self {
-      fileStorage(documentsFileURL)
-  }
-}
-
-public extension SharedKey where Self == ArchivePathTypeCustomSharedKey {
+public extension SharedKey where Self == BookmarkSharedKey<StorageType?> {
   static var archivePathType: Self {
-      ArchivePathTypeCustomSharedKey(key: "archivePathType", store: .standard)
+      @Dependency(\.defaultAppStorage) var store
+      return .archivePathType(key: "archivePathType", store: store)
   }
 }
 
 #if os(macOS)
-public extension SharedKey where Self == ObservedFolderCustomSharedKey {
+public extension SharedKey where Self == BookmarkSharedKey<URL?> {
   static var observedFolder: Self {
-      ObservedFolderCustomSharedKey(key: "observedFolderURL", store: .standard)
+      @Dependency(\.defaultAppStorage) var store
+      return .folder(key: "observedFolderURL", store: store)
   }
+}
+
+/// The Settings window's selected pane, so it reopens where it was left.
+public extension SharedKey where Self == AppStorageKey<String>.Default {
+    static var settingsPane: Self {
+        // The literal matches `SettingsPane.general`, which cannot be named here: the enum
+        // lives in ArchiverFeatures, and a value that does not decode falls back to it anyway.
+        Self[.appStorage(Names.settingsPane.id), default: "general"]
+    }
 }
 #endif
