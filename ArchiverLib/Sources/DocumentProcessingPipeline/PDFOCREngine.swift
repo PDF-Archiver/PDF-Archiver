@@ -7,7 +7,7 @@
 
 import ArchiverModels
 import Foundation
-import OSLog
+import Logging
 import PDFKit
 import Vision
 
@@ -23,32 +23,35 @@ private typealias Color = NSColor
 private typealias DrawingOptions = NSString.DrawingOptions
 #endif
 
-// Pre-computed text entries cross an `await` boundary before rendering, so the
-// NSAttributedString values need a Sendable conformance. NSAttributedString is
-// immutable; declared once in this target.
-extension NSAttributedString: @unchecked @retroactive Sendable {}
-
 /// Vision OCR plus PDF page rendering with an invisible text layer.
 ///
 /// One shared core (`recognizeText` + `renderPage`) drives both entry points:
-/// - ``createSearchablePDF(fromImagesAt:marker:)`` — the scan path: staged
+/// - ``createSearchablePDF(fromImagesAt:marker:version:)`` — the scan path: staged
 ///   page images become a brand-new searchable PDF.
-/// - ``addTextLayer(to:quality:maxPages:)`` — the in-place path: image-only
+/// - ``addTextLayer(to:quality:force:)`` — the in-place path: image-only
 ///   pages of an existing PDF are replaced by pages that additionally carry
 ///   the recognized text.
 ///
-/// Attributed strings are always pre-computed on the main actor *before* the
-/// PDF context is created because `NSGraphicsContext.current` is thread-local
-/// and would be corrupted across an `await` suspension point.
+/// Attributed strings are always pre-computed *before* the PDF context is
+/// created, and `renderPage` contains no `await`: `NSGraphicsContext.current`
+/// is thread-local and would be corrupted across a suspension point. Measuring
+/// and drawing the strings needs no main actor - `renderPage` already draws
+/// them on the caller's executor.
 enum PDFOCREngine {
 
     private static let confidenceThreshold = Float(0)
+
+    enum ScanError: Error, LogSafeError {
+        case unreadablePageImage
+        case pageRenderingFailed
+
+        var logDescription: String { "\(self)" }
+    }
 
     struct TextObservationResult: Sendable {
         let rect: CGRect
         let text: String
 
-        @MainActor
         func getAttributedText() -> NSAttributedString {
             NSAttributedString.createCleared(from: text, with: rect.size)
         }
@@ -61,35 +64,33 @@ enum PDFOCREngine {
     /// - Parameters:
     ///   - urls: JPEG page images, in page order.
     ///   - marker: Written to the PDF `Creator` attribute.
-    static func createSearchablePDF(fromImagesAt urls: [URL], marker: String) async throws -> PDFDocument {
+    ///   - version: OCR engine version stamped alongside `marker`, so the sweep
+    ///     does not immediately re-OCR a document this very engine produced.
+    /// - Throws: ``ScanError`` for a page that cannot be read or rendered. The
+    ///   caller deletes the staged images after success, so a page left out
+    ///   would be lost for good.
+    static func createSearchablePDF(fromImagesAt urls: [URL], marker: String, version: Int) async throws -> PDFDocument {
         let document = PDFDocument()
 
         for url in urls {
             try Task.checkCancellation()
 
-            guard let image = PlatformImage(contentsOf: url) else {
-                Logger.ocrProcessing.error("Could not load page image \(url.lastPathComponent, privacy: .public)")
-                continue
-            }
-
-            guard let cgImage = image.cgImage else {
-                Logger.ocrProcessing.error("Could not read page image \(url.lastPathComponent, privacy: .public)")
-                continue
+            guard let image = PlatformImage(contentsOf: url), let cgImage = image.cgImage else {
+                Logger.ocrProcessing.error("Could not load page image", metadata: ["document": "\(LogRedact.token(url))"])
+                throw ScanError.unreadablePageImage
             }
             let results = try await recognizeText(in: cgImage, imageSize: image.size)
-            let textEntries = await makeTextEntries(from: results)
+            let textEntries = makeTextEntries(from: results)
             let bounds = CGRect(origin: .zero, size: image.size)
 
             guard let page = renderPage(image: image, bounds: bounds, texts: textEntries) else {
-                Logger.ocrProcessing.error("Could not render PDF page - skipping page")
-                continue
+                Logger.ocrProcessing.error("Could not render PDF page", metadata: ["document": "\(LogRedact.token(url))"])
+                throw ScanError.pageRenderingFailed
             }
             document.insert(page, at: document.pageCount)
         }
 
-        var attributes = document.documentAttributes ?? [:]
-        attributes[PDFDocumentAttribute.creatorAttribute] = marker
-        document.documentAttributes = attributes
+        PDFMetadata.stamp(document, marker: marker, version: version)
         return document
     }
 
@@ -97,34 +98,52 @@ enum PDFOCREngine {
 
     /// Add an invisible OCR text layer to each image-only page of `pdf`.
     ///
-    /// Each page is rendered to an image, run through Vision, and replaced
+    /// Each such page is rendered to an image, run through Vision, and replaced
     /// by a new page that draws the page image followed by invisible text in
     /// the recognized positions. The page image is re-encoded as JPEG at
     /// `quality` so the rewritten pages stay compact.
-    static func addTextLayer(to pdf: PDFDocument, quality: PDFQuality, maxPages: Int = 10) async throws {
+    ///
+    /// - Parameter force: Also replaces pages that carry readable text or
+    ///   annotations — the manual run, where the user judged the layer broken.
+    static func addTextLayer(to pdf: PDFDocument, quality: PDFQuality, force: Bool = false) async throws {
         // Pages are rasterized once at 3x their point size (~216 DPI) — enough
         // to preserve the quality of typical scans; rendering at 1x (72 DPI)
         // would irreversibly degrade the user's document.
         let renderScale: CGFloat = 3
 
-        for pageIndex in 0..<min(pdf.pageCount, maxPages) {
+        for pageIndex in 0..<pdf.pageCount {
             // Cooperative cancellation: a CancellationError here propagates
             // to the caller, which must NOT write the partially-modified pdf.
             try Task.checkCancellation()
 
             guard let page = pdf.page(at: pageIndex) else { continue }
+            if !force, hasContentARasterWouldDrop(page) { continue }
             let bounds = page.bounds(for: .mediaBox)
 
-            let imageSize = CGSize(width: bounds.width * renderScale, height: bounds.height * renderScale)
-            let pageImage = page.thumbnail(of: imageSize, for: .mediaBox)
+            // Rendering the page is what preserves its full content: every page
+            // is replaced by the rasterized image, so anything not drawn into
+            // that raster would be lost.
+            let renderSize = CGSize(width: bounds.width * renderScale, height: bounds.height * renderScale)
+            let ocrImage = page.thumbnail(of: renderSize, for: .mediaBox)
 
-            guard let pageCgImage = pageImage.cgImage else { continue }
-            let ocrResults = try await recognizeText(in: pageCgImage, imageSize: pageImage.size)
+            // Re-encode the high-resolution page image as JPEG so the new page
+            // does not blow up the file size with a raw bitmap.
+            let drawImage: PlatformImage
+            if let jpegData = ocrImage.jpg(quality: CGFloat(quality.rawValue)),
+               let jpegImage = PlatformImage(data: jpegData) {
+                drawImage = jpegImage
+            } else {
+                drawImage = ocrImage
+            }
+
+            guard let pageCgImage = ocrImage.cgImage else { continue }
+            let ocrResults = try await recognizeText(in: pageCgImage, imageSize: ocrImage.size)
             guard !ocrResults.isEmpty else { continue }
 
-            // Scale OCR coordinates back from the rendered image to page coordinates.
-            let scaleX = bounds.width / imageSize.width
-            let scaleY = bounds.height / imageSize.height
+            // Scale OCR coordinates from the rasterized image back to page
+            // coordinates.
+            let scaleX = bounds.width / ocrImage.size.width
+            let scaleY = bounds.height / ocrImage.size.height
             let scaledResults = ocrResults.map { result in
                 TextObservationResult(
                     rect: CGRect(x: result.rect.origin.x * scaleX,
@@ -133,23 +152,47 @@ enum PDFOCREngine {
                                  height: result.rect.height * scaleY),
                     text: result.text)
             }
-            let textEntries = await makeTextEntries(from: scaledResults)
+            let textEntries = makeTextEntries(from: scaledResults)
 
-            // Re-encode the high-resolution page image as JPEG so the new page
-            // does not blow up the file size with a losslessly stored bitmap.
-            // It is drawn into the original media box, keeping the page size.
-            let drawImage: PlatformImage
-            if let jpegData = pageImage.jpg(quality: CGFloat(quality.rawValue)),
-               let jpegImage = PlatformImage(data: jpegData) {
-                drawImage = jpegImage
-            } else {
-                drawImage = pageImage
-            }
-
+            // Always drawn into the original media box, keeping the page size.
             guard let newPage = renderPage(image: drawImage, bounds: bounds, texts: textEntries) else { continue }
             pdf.removePage(at: pageIndex)
             pdf.insert(newPage, at: pageIndex)
         }
+    }
+
+    /// Vector text, links and annotations do not survive the replacement by a
+    /// raster; an unreadable text layer (mojibake) is not worth keeping.
+    private static func hasContentARasterWouldDrop(_ page: PDFPage) -> Bool {
+        guard page.annotations.isEmpty else { return true }
+        guard let text = page.string, !text.isEmpty else { return false }
+        return TextReadability.isReadable(text)
+    }
+
+    // MARK: - Feature print (stage 3 visual retrieval fallback)
+
+    /// Vision feature print of page 1, for stage 3's visual retrieval fallback when a scan's OCR
+    /// yield is too thin to rank on (`docs/retrieval-augmented-tagging-concept.md`).
+    ///
+    /// Rasterizes independently of `addTextLayer`: an untagged document that already carries a
+    /// text layer skips that function's OCR pass entirely, so this cannot simply reuse its raster.
+    static func firstPageFeaturePrint(of pdf: PDFDocument) async throws -> FeaturePrintObservation? {
+        guard let page = pdf.page(at: 0) else { return nil }
+        let bounds = page.bounds(for: .mediaBox)
+        // Same 3x scale `addTextLayer` rasterizes at, so this sees the page at the same fidelity.
+        let renderSize = CGSize(width: bounds.width * 3, height: bounds.height * 3)
+        guard let cgImage = page.thumbnail(of: renderSize, for: .mediaBox).cgImage else { return nil }
+        return try await featurePrint(of: cgImage)
+    }
+
+    /// - `.scaleToFit` keeps the whole page (a centre crop would remove the letterhead).
+    /// - The region of interest is the top third, where the sender identity sits and the varying
+    ///   body text does not.
+    static func featurePrint(of cgImage: CGImage) async throws -> FeaturePrintObservation {
+        var request = GenerateImageFeaturePrintRequest(.revision2)
+        request.cropAndScaleAction = .scaleToFit
+        request.regionOfInterest = NormalizedRect(x: 0, y: 2.0 / 3.0, width: 1, height: 1.0 / 3.0)
+        return try await request.perform(on: cgImage)
     }
 
     // MARK: - Shared core
@@ -188,12 +231,11 @@ enum PDFOCREngine {
         }
     }
 
-    /// Pre-compute the invisible attributed strings on the main actor, before
-    /// any PDF context exists.
-    private static func makeTextEntries(from results: [TextObservationResult]) async -> [(rect: CGRect, text: NSAttributedString)] {
+    /// Pre-compute the invisible attributed strings before any PDF context exists.
+    private static func makeTextEntries(from results: [TextObservationResult]) -> [(rect: CGRect, text: NSAttributedString)] {
         var entries: [(rect: CGRect, text: NSAttributedString)] = []
         for result in results {
-            let attributed = await result.getAttributedText()
+            let attributed = result.getAttributedText()
 
             // Skip empty observations - they would produce a NaN font expansion.
             guard !result.text.isEmpty else { continue }

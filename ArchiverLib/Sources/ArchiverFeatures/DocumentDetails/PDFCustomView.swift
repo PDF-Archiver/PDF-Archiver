@@ -106,20 +106,43 @@ private func dateSearchStrings(for date: Date) -> [String] {
     return results.filter { seen.insert($0).inserted }
 }
 
+#if DEBUG
+/// `autoScales` fits the width, which blows a receipt-shaped page up until only its head is
+/// visible. A screenshot fits the height instead, so the page keeps margins beside it.
+@MainActor
+private func fitPageHeightForScreenshot(_ view: PDFView, document: PDFDocument) {
+    guard ScreenshotCase.requested != nil,
+          let page = document.page(at: 0) else { return }
+
+    let pageHeight = page.bounds(for: .mediaBox).height
+    // Deferred: the view has no bounds yet while SwiftUI is still updating it.
+    Task {
+        guard view.bounds.height > 0 else { return }
+        view.autoScales = false
+        view.scaleFactor = view.bounds.height / pageHeight
+    }
+}
+#endif
+
 #if os(macOS)
 struct PDFCustomView: NSViewRepresentable {
     typealias NSViewType = PDFView
 
     private let pdfDocument: PDFDocument?
+    private let url: URL?
     private let highlightDate: Date?
 
     init(_ pdfDocument: PDFDocument?, highlightDate: Date? = nil) {
         self.pdfDocument = pdfDocument
+        self.url = nil
         self.highlightDate = highlightDate
     }
 
+    /// Opens the document only in `update` when the URL changed: `init` runs on the main actor
+    /// with every re-evaluation of the parent's body, and most of those instances are discarded.
     init(_ url: URL, highlightDate: Date? = nil) {
-        self.pdfDocument = PDFDocument(url: url)
+        self.pdfDocument = nil
+        self.url = url
         self.highlightDate = highlightDate
     }
 
@@ -131,8 +154,9 @@ struct PDFCustomView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
-        guard let pdfDocument,
-              view.document?.documentURL != pdfDocument.documentURL else {
+        guard let documentURL = url ?? pdfDocument?.documentURL,
+              view.document?.documentURL != documentURL,
+              let pdfDocument = pdfDocument ?? PDFDocument(url: documentURL) else {
             // Document unchanged, but highlight state may have changed
             addDateHighlightAnnotations(to: view, date: highlightDate)
             return
@@ -144,6 +168,10 @@ struct PDFCustomView: NSViewRepresentable {
         view.minScaleFactor = 0.1
         view.maxScaleFactor = 4.0
         view.autoScales = true
+
+        #if DEBUG
+        fitPageHeightForScreenshot(view, document: pdfDocument)
+        #endif
 
         // 2. show the first page of the document
         view.goToFirstPage(self)
@@ -157,15 +185,20 @@ struct PDFCustomView: UIViewRepresentable {
     typealias UIViewType = PDFView
 
     private let pdfDocument: PDFDocument?
+    private let url: URL?
     private let highlightDate: Date?
 
     init(_ pdfDocument: PDFDocument?, highlightDate: Date? = nil) {
         self.pdfDocument = pdfDocument
+        self.url = nil
         self.highlightDate = highlightDate
     }
 
+    /// Opens the document only in `update` when the URL changed: `init` runs on the main actor
+    /// with every re-evaluation of the parent's body, and most of those instances are discarded.
     init(_ url: URL, highlightDate: Date? = nil) {
-        self.pdfDocument = PDFDocument(url: url)
+        self.pdfDocument = nil
+        self.url = url
         self.highlightDate = highlightDate
     }
 
@@ -177,8 +210,9 @@ struct PDFCustomView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PDFView, context: Context) {
-        guard let pdfDocument,
-              view.document?.documentURL != pdfDocument.documentURL else {
+        guard let documentURL = url ?? pdfDocument?.documentURL,
+              view.document?.documentURL != documentURL,
+              let pdfDocument = pdfDocument ?? PDFDocument(url: documentURL) else {
             // Document unchanged, but highlight state may have changed
             addDateHighlightAnnotations(to: view, date: highlightDate)
             return
@@ -190,6 +224,10 @@ struct PDFCustomView: UIViewRepresentable {
         view.minScaleFactor = 0.1
         view.maxScaleFactor = 4.0
         view.autoScales = true
+
+        #if DEBUG
+        fitPageHeightForScreenshot(view, document: pdfDocument)
+        #endif
 
         // 2. show the first page of the document
         view.goToFirstPage(self)

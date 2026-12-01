@@ -8,7 +8,7 @@
 import ArchiverModels
 import ArchiverStore
 import ComposableArchitecture
-import OSLog
+import Logging
 import Shared
 import SwiftUI
 import UniformTypeIdentifiers
@@ -46,6 +46,10 @@ struct StorageSelection {
                 return .none
 
             case .onStorageTypeTapped(let type):
+                // Selecting the active type again would only move the archive onto itself.
+                if type != .local, type == state.selectedArchiveType.getPath().selectionType {
+                    return .none
+                }
                 switch type {
                 case .iCloudDrive:
                     return .send(.moveToStorageTypeStart(.iCloudDrive))
@@ -90,38 +94,45 @@ struct StorageSelectionView: View {
 
     var body: some View {
         Form {
-            ForEach(StorageSelectionType.allCases, id: \.rawValue) { storageType in
-                Section(footer: storageType.descriptionView) {
-                    Button {
-                        store.send(.onStorageTypeTapped(storageType))
-                    } label: {
-                        HStack {
-                            Label {
-                                Text(storageType.title, bundle: #bundle)
-                            } icon: {
-                                Image(systemName: storageType.icon)
-                            }
-                            // since we have buttons, we have to "fake" the foreground color - it would be the accent color otherwise
-                            .foregroundColor(.primary)
-                            Spacer()
-                            if storageType.equals(store.selectedArchiveType.getPath()) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(Color.green)
-                            }
+            let activeType = store.selectedArchiveType.getPath()
+            Section(footer: activeType.selectionType.descriptionView) {
+                // The binding reads the stored type, so cancelling the folder picker keeps the previous selection.
+                Picker(selection: Binding(
+                    get: { activeType.selectionType },
+                    set: { store.send(.onStorageTypeTapped($0)) }
+                )) {
+                    ForEach(StorageSelectionType.allCases, id: \.rawValue) { storageType in
+                        Label {
+                            Text(storageType.title, bundle: #bundle)
+                        } icon: {
+                            Image(systemName: storageType.icon)
                         }
+                        .tag(storageType)
                     }
+                } label: {
+                    Text("Storage", bundle: #bundle)
                 }
                 #if os(macOS)
-                Spacer(minLength: 8)
+                // with its label, a grouped form puts the radio buttons in one row next to it;
+                // without it, each option gets a row of its own
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                #else
+                .pickerStyle(.inline)
+                // the section footer already names the active option, the title row only adds noise
+                .labelsHidden()
                 #endif
+
+                if case .local(let url) = activeType {
+                    LabeledContent {
+                        Text(url.lastPathComponent)
+                    } label: {
+                        Text("Folder", bundle: #bundle)
+                    }
+                }
             }
             HStack(spacing: 16) {
                 Image(systemName: "exclamationmark.triangle")
-                    .resizable()
-                    .scaledToFit()
-                    .containerRelativeFrame(.horizontal) { size, _ in
-                        size * 1 / 10
-                    }
                     .foregroundStyle(Color.tertiaryLabelAsset)
 
                 Text("PDF Archiver is not a backup solution. Please make backups of the archived PDFs regularly.", bundle: #bundle)
@@ -139,13 +150,18 @@ struct StorageSelectionView: View {
                     store.send(.moveToStorageTypeStart(.local(url)))
 
                 case .failure(let error):
-                    Logger.settings.faultAndAssert("Failed to import a local folder: \(error)")
+                    Logger.settings.faultAndAssert("Failed to import a local folder", metadata: ["error": "\(LogRedact.describe(error))"])
                     NotificationCenter.default.postAlert(error)
                 }
                 store.showDocumentPicker = false
             })
         }
+        #if !os(macOS)
         .padding()
+        #endif
+        #if os(macOS)
+        .formStyle(.grouped)
+        #endif
         .disabled(store.isProcessing)
         .overlay {
             if store.isProcessing {
@@ -176,21 +192,6 @@ enum StorageSelectionType: String, CaseIterable {
 
     private static let appleDocumentationURL = URL(string: "https://support.apple.com/en-us/HT210598")!
 
-    func equals(_ type: StorageType) -> Bool {
-        switch type {
-        case .iCloudDrive:
-            return self == .iCloudDrive
-
-        #if !os(macOS)
-        case .appContainer:
-            return self == .appContainer
-        #endif
-
-        case .local:
-            return self == .local
-        }
-    }
-
     var title: LocalizedStringKey {
         switch self {
         case .iCloudDrive:
@@ -202,11 +203,7 @@ enum StorageSelectionType: String, CaseIterable {
         #endif
 
         case .local:
-            #if os(macOS)
-            return "Drive"
-            #else
             return "Folder"
-            #endif
         }
     }
 
@@ -221,11 +218,7 @@ enum StorageSelectionType: String, CaseIterable {
         #endif
 
         case .local:
-            #if os(macOS)
-            return "externaldrive"
-            #else
             return "folder"
-            #endif
         }
     }
 
@@ -241,11 +234,35 @@ enum StorageSelectionType: String, CaseIterable {
                 Text("Not synchronized - your documents are only stored locally in this app. They can be transferred via the Finder on a Mac, for example.", bundle: #bundle)
                 Link("https://support.apple.com/en-us/HT210598", destination: Self.appleDocumentationURL)
             }
+            // A `Link` ignores the footer's implicit text style and would render at body size.
+            .font(.footnote)
         #endif
 
         case .local:
-            Text("Not synchronized - Your documents are stored in a folder you choose on your computer. PDF Archiver does not initiate synchronization.", bundle: #bundle)
+            Text("Your documents are stored in a folder you choose, e.g. in iCloud Drive, on an external drive or in a shared folder. Synchronization is handled by the folder's provider.", bundle: #bundle)
         }
+    }
+}
+
+extension StorageType {
+    /// The row of the storage selection that stands for this type, folder URL dropped.
+    var selectionType: StorageSelectionType {
+        switch self {
+        case .iCloudDrive:
+            return .iCloudDrive
+
+        #if !os(macOS)
+        case .appContainer:
+            return .appContainer
+        #endif
+
+        case .local:
+            return .local
+        }
+    }
+
+    var title: LocalizedStringKey {
+        selectionType.title
     }
 }
 

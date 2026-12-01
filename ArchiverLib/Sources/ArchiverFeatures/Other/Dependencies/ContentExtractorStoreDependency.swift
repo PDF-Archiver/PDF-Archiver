@@ -10,7 +10,7 @@ import ComposableArchitecture
 import ContentExtractorStore
 import Foundation
 import FoundationModels
-import OSLog
+import Logging
 import Shared
 
 @DependencyClient
@@ -43,7 +43,9 @@ public struct ContentExtractorStoreDependency: Sendable {
     }
 
     @available(iOS 26, macOS 26, *)
-    private static let contentExtractorStore = ContentExtractorStore()
+    private static let contentExtractorStore = ContentExtractorStore(cache: .documentSuggestions,
+                                                                      neighbourFinder: .documentTexts,
+                                                                      visualNeighbourFinder: .documentFeaturePrints)
 
     /// Check if Apple Intelligence is available on this device
     /// - Returns: Availability status for Apple Intelligence
@@ -61,10 +63,6 @@ public struct ContentExtractorStoreDependency: Sendable {
     /// - Returns: Count of cache entries
     public var getCacheCount: @Sendable () async -> Int = { 0 }
 
-    /// Enable or disable the cache
-    /// - Parameter enabled: Whether cache should be enabled
-    public var setCacheEnabled: @Sendable (Bool) async -> Void = { _ in }
-
     /// Process untagged documents in background to create cache entries
     /// - Parameters:
     ///   - documents: All documents to process
@@ -80,7 +78,6 @@ extension ContentExtractorStoreDependency: TestDependencyKey {
         getDocumentInformation: { _ in nil },
         clearCache: {},
         getCacheCount: { 0 },
-        setCacheEnabled: { _ in },
         processUntaggedDocumentsInBackground: { _, _, _ in 0 }
     )
 
@@ -98,11 +95,14 @@ extension ContentExtractorStoreDependency: DependencyKey {
         },
         getDocumentInformation: { input in
             guard #available(iOS 26.0, macOS 26.0, *) else { return nil }
+            @Shared(.appleIntelligenceCacheEnabled) var cacheEnabled: Bool
             do {
+                // Without a document id `extract` neither reads nor writes the
+                // cache, which is how the setting stays honored across launches.
                 guard let result = try await contentExtractorStore.extract(from: input.text,
                                                                            customPrompt: input.customPrompt,
                                                                            with: input.currentDocuments,
-                                                                           documentId: input.documentId) else { return nil }
+                                                                           documentId: cacheEnabled ? input.documentId : nil) else { return nil }
 
                 return DocInfo(specification: result.specification,
                                tags: Set(result.tags))
@@ -136,11 +136,15 @@ extension ContentExtractorStoreDependency: DependencyKey {
                     Logger.contentExtractor.warning("Unsupported generation guide for content extraction")
 
                 @unknown default:
-                    Logger.contentExtractor.errorAndAssert("An unknown generation error occurred", metadata: ["error": "\(error)"])
+                    Logger.contentExtractor.errorAndAssert("An unknown generation error occurred", metadata: ["error": "\(LogRedact.describe(error))"])
                 }
                 return nil
+            } catch is CancellationError {
+                // Closing the document cancels the extraction mid-flight; that is the normal exit,
+                // and asserting on it terminates every debug build.
+                return nil
             } catch {
-                Logger.contentExtractor.errorAndAssert("An error occurred while extracting document content", metadata: ["error": "\(error)"])
+                Logger.contentExtractor.errorAndAssert("An error occurred while extracting document content", metadata: ["error": "\(LogRedact.describe(error))"])
                 return nil
             }
         },
@@ -151,10 +155,6 @@ extension ContentExtractorStoreDependency: DependencyKey {
         getCacheCount: {
             guard #available(iOS 26.0, macOS 26.0, *) else { return 0 }
             return await contentExtractorStore.getCacheCount()
-        },
-        setCacheEnabled: { enabled in
-            guard #available(iOS 26.0, macOS 26.0, *) else { return }
-            await contentExtractorStore.setCacheEnabled(enabled)
         },
         processUntaggedDocumentsInBackground: { documents, textExtractor, customPrompt in
             guard #available(iOS 26.0, macOS 26.0, *) else { return 0 }

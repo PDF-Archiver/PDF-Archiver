@@ -7,11 +7,16 @@
 
 import ArchiverModels
 import Foundation
+import Logging
 import Shared
 import Sharing
 
 private enum PathError: Error {
     case iCloudDriveNotFound
+}
+
+extension PathError: LogSafeError {
+    var logDescription: String { "\(self)" }
 }
 
 /// Get the "correct" path for the archive
@@ -33,8 +38,8 @@ extension Optional where Wrapped == StorageType {
     }
 }
 
-@MainActor
-final class PathManager: Log {
+/// An actor, not main-actor isolated: it touches no UI, and a storage switch moves whole year folders.
+actor PathManager: Log {
 
     static let shared = PathManager()
 
@@ -45,12 +50,7 @@ final class PathManager: Log {
     private init() {}
 
     func getArchiveUrl() throws -> URL {
-        let archiveURL: URL
-        if UserDefaults.standard.bool(forKey: "demoMode") {
-            archiveURL = fileManager.temporaryDirectory
-        } else {
-            archiveURL = try archivePathType.getPath().getArchiveUrl()
-        }
+        let archiveURL = try archivePathType.getPath().getArchiveUrl()
         try FileManager.default.createFolderIfNotExists(archiveURL)
         return archiveURL
     }
@@ -72,7 +72,7 @@ final class PathManager: Log {
         let oldArchiveUrl = try archivePathType.getPath().getArchiveUrl()
 
         guard newArchiveUrl != oldArchiveUrl else {
-            log.errorAndAssert("Old and new archive url should be different", metadata: ["newArchiveUrl": "\(newArchiveUrl)"])
+            log.errorAndAssert("Old and new archive url should be different", metadata: ["newArchiveUrl": "\(LogRedact.shape(newArchiveUrl))"])
             return
         }
 

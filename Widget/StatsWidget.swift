@@ -7,14 +7,12 @@
 
 import AppIntents
 import ArchiverIntents
-import Charts
 import Shared
-import SwiftData
 import SwiftUI
 import WidgetKit
 
-@MainActor
-struct StatsProvider: AppIntentTimelineProvider {
+// Not main-actor isolated, for the reason given on `UntaggedDocumentsProvider`.
+nonisolated struct StatsProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> StatsEntry {
         let configuration = ConfigurationAppIntent()
         let yearStats: [Int: Int] = [
@@ -32,49 +30,21 @@ struct StatsProvider: AppIntentTimelineProvider {
         return StatsEntry(date: Date(), yearStats: yearStats)
     }
 
-    func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<StatsEntry> {
+    func timeline(for configuration: ConfigurationAppIntent, in context: Context) -> Timeline<StatsEntry> {
         var entries: [StatsEntry] = []
 
         // we can only calculate the current state of the archive
-        let entry = await snapshot(for: configuration, in: context)
+        let entry = snapshot(for: configuration, in: context)
         entries.append(entry)
 
         return Timeline(entries: entries, policy: .after(Date().advanced(by: 60 * 60 * 24)))    // 24h
     }
 }
 
-struct StatsEntry: TimelineEntry {
+// Plain data built by the nonisolated provider and read by WidgetKit off the main thread.
+nonisolated struct StatsEntry: TimelineEntry {
     let date: Date
     let yearStats: [Int: Int]   // year: count
-}
-
-fileprivate extension View {
-    @ViewBuilder
-    func labelStyle(includingText: Bool) -> some View {
-        if includingText {
-            self.labelStyle(.titleAndIcon)
-        } else {
-            self.labelStyle(.iconOnly)
-        }
-    }
-}
-
-extension StatsView.Size {
-    static func create(from size: WidgetFamily) -> Self {
-        switch size {
-        case .systemSmall:
-            return .small
-
-        case .systemMedium:
-            return .medium
-
-        case .systemLarge, .systemExtraLarge:
-            return .large
-
-        default:
-            return .small
-        }
-    }
 }
 
 private struct StatsEntryView: View {
@@ -83,7 +53,7 @@ private struct StatsEntryView: View {
 
     var body: some View {
         StatsView(yearStats: entry.yearStats,
-                  size: .create(from: widgetFamily))
+                  size: widgetFamily == .systemMedium ? .medium : .small)
             .containerBackground(.fill.tertiary, for: .widget)
     }
 }

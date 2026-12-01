@@ -22,7 +22,39 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/combine-schedulers</string>
 			<key>Title</key>
-			<string>combine-schedulers (1.2.1)</string>
+			<string>combine-schedulers (1.2.2)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/Diagnostics</string>
+			<key>Title</key>
+			<string>Diagnostics (7.0.3)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/ExceptionCatcher</string>
+			<key>Title</key>
+			<string>ExceptionCatcher (2.2.1)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/GRDB.swift</string>
+			<key>Title</key>
+			<string>GRDB.swift (7.11.1)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/sqlite-data</string>
+			<key>Title</key>
+			<string>sqlite-data (1.12.1)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -30,7 +62,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-async-algorithms</string>
 			<key>Title</key>
-			<string>swift-async-algorithms (1.1.5)</string>
+			<string>swift-async-algorithms (1.1.7)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -38,7 +70,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-case-paths</string>
 			<key>Title</key>
-			<string>swift-case-paths (1.9.3)</string>
+			<string>swift-case-paths (1.10.0)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -54,7 +86,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-collections</string>
 			<key>Title</key>
-			<string>swift-collections (1.6.0)</string>
+			<string>swift-collections (1.7.3)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -70,7 +102,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-concurrency-extras</string>
 			<key>Title</key>
-			<string>swift-concurrency-extras (1.4.1)</string>
+			<string>swift-concurrency-extras (1.4.3)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -86,7 +118,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-dependencies</string>
 			<key>Title</key>
-			<string>swift-dependencies (1.17.1)</string>
+			<string>swift-dependencies (1.17.2)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -100,9 +132,25 @@
 		</dict>
 		<dict>
 			<key>File</key>
+			<string>com.mono0926.LicensePlist/swift-issue-reporting</string>
+			<key>Title</key>
+			<string>swift-issue-reporting (2.1.2)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/swift-log</string>
+			<key>Title</key>
+			<string>swift-log (1.16.1)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-navigation</string>
 			<key>Title</key>
-			<string>swift-navigation (2.11.1)</string>
+			<string>swift-navigation (2.11.2)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -110,7 +158,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-perception</string>
 			<key>Title</key>
-			<string>swift-perception (2.0.11)</string>
+			<string>swift-perception (2.0.12)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -118,7 +166,23 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-sharing</string>
 			<key>Title</key>
-			<string>swift-sharing (2.10.0)</string>
+			<string>swift-sharing (2.10.1)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/swift-snapshot-testing</string>
+			<key>Title</key>
+			<string>swift-snapshot-testing (1.19.6)</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>com.mono0926.LicensePlist/swift-structured-queries</string>
+			<key>Title</key>
+			<string>swift-structured-queries (0.39.2)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>
@@ -126,15 +190,7 @@
 			<key>File</key>
 			<string>com.mono0926.LicensePlist/swift-syntax</string>
 			<key>Title</key>
-			<string>swift-syntax (603.0.2)</string>
-			<key>Type</key>
-			<string>PSChildPaneSpecifier</string>
-		</dict>
-		<dict>
-			<key>File</key>
-			<string>com.mono0926.LicensePlist/xctest-dynamic-overlay</string>
-			<key>Title</key>
-			<string>xctest-dynamic-overlay (1.13.1)</string>
+			<string>swift-syntax (604.0.0)</string>
 			<key>Type</key>
 			<string>PSChildPaneSpecifier</string>
 		</dict>

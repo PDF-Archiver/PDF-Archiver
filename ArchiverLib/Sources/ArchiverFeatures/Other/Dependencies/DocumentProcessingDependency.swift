@@ -8,9 +8,10 @@
 import ArchiverModels
 import ArchiverStore
 import ComposableArchitecture
+import ContentExtractorStore
 import DocumentProcessingPipeline
 import Foundation
-import OSLog
+import Logging
 import Shared
 #if canImport(UIKit)
 import UIKit
@@ -28,6 +29,9 @@ struct DocumentProcessingDependency {
     /// Runs the untagged processing (OCR text layers + AI suggestion cache) with
     /// the current user settings.
     var processUntaggedDocuments: @Sendable (_ documents: [Document]) async -> UntaggedProcessingResult = { _ in UntaggedProcessingResult(ocrCount: 0, aiCacheCount: 0) }
+    /// Re-runs OCR on one document, whether or not it already has a text layer.
+    /// Independent of `ocrEnabled`, which only gates the automatic sweep.
+    var runOcr: @Sendable (_ url: URL) async -> Bool = { _ in false }
     /// Progress events of the import queue.
     var progressEvents: @Sendable () async -> AsyncStream<ProcessingEvent> = { AsyncStream { $0.finish() } }
 }
@@ -38,6 +42,7 @@ extension DocumentProcessingDependency: TestDependencyKey {
         handleImages: { _ in nil },
         handlePdf: { _, _ in },
         processUntaggedDocuments: { _ in UntaggedProcessingResult(ocrCount: 0, aiCacheCount: 0) },
+        runOcr: { _ in false },
         progressEvents: { AsyncStream { $0.finish() } }
     )
 
@@ -45,7 +50,11 @@ extension DocumentProcessingDependency: TestDependencyKey {
 }
 
 extension DocumentProcessingDependency: DependencyKey {
-    private static let documentProcessor = DocumentProcessor(stagingFolder: Constants.tempDocumentURL)
+    private static let documentProcessor = DocumentProcessor(stagingFolder: Constants.tempDocumentURL,
+                                                            suggestionCache: .documentSuggestions,
+                                                            featurePrintCache: .documentFeaturePrints,
+                                                            neighbourFinder: .documentTexts,
+                                                            visualNeighbourFinder: .documentFeaturePrints)
 
     /// Resolve the per-request pipeline config from the current user settings.
     private static func makeConfig() async throws -> ProcessingConfig {
@@ -53,7 +62,8 @@ extension DocumentProcessingDependency: DependencyKey {
         let destinationFolder = try await ArchiveStore.shared.getUntaggedUrl()
         return ProcessingConfig(destinationFolder: destinationFolder,
                                 pdfQuality: pdfQuality,
-                                processedMarker: "PDF Archiver")
+                                processedMarker: "PDF Archiver",
+                                ocrEngineVersion: 2)
     }
 
     static let liveValue = DocumentProcessingDependency(
@@ -62,7 +72,7 @@ extension DocumentProcessingDependency: DependencyKey {
                 let config = try await makeConfig()
                 await documentProcessor.processStagedFiles(config: config)
             } catch {
-                Logger.app.error("Staged file processing failed to resolve the untagged folder: \(error)")
+                Logger.app.error("Staged file processing failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
             }
         },
         handleImages: { images in
@@ -73,7 +83,7 @@ extension DocumentProcessingDependency: DependencyKey {
                 let pages = images.compactMap { $0.normalizedOrientation().cgImage }
                 return await documentProcessor.importScan(pages, config: config)
             } catch {
-                Logger.app.error("Scan import failed to resolve the untagged folder: \(error)")
+                Logger.app.error("Scan import failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
                 return nil
             }
         },
@@ -82,7 +92,7 @@ extension DocumentProcessingDependency: DependencyKey {
                 let config = try await makeConfig()
                 await documentProcessor.importPdf(pdfData, filename: documentURL?.lastPathComponent, config: config)
             } catch {
-                Logger.app.error("PDF import failed to resolve the untagged folder: \(error)")
+                Logger.app.error("PDF import failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
             }
         },
         processUntaggedDocuments: { documents in
@@ -98,8 +108,17 @@ extension DocumentProcessingDependency: DependencyKey {
                 let config = try await makeConfig()
                 return await documentProcessor.processUntaggedDocuments(in: documents, config: config, ocr: ocrEnabled, aiContext: aiContext)
             } catch {
-                Logger.app.error("Untagged processing failed to resolve the untagged folder: \(error)")
+                Logger.app.error("Untagged processing failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
                 return UntaggedProcessingResult(ocrCount: 0, aiCacheCount: 0)
+            }
+        },
+        runOcr: { url in
+            do {
+                let config = try await makeConfig()
+                return await documentProcessor.runOcrTextLayer(at: url, config: config)
+            } catch {
+                Logger.app.error("Manual OCR failed to resolve the untagged folder", metadata: ["error": "\(LogRedact.describe(error))"])
+                return false
             }
         },
         progressEvents: {

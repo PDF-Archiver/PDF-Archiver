@@ -1,11 +1,17 @@
+import ArchiverDatabase
 import ArchiverModels
 import ComposableArchitecture
+import Dependencies
+import DependenciesTestSupport
+import Diagnostics
 import Foundation
+import SQLiteData
 import Testing
 
 @testable import ArchiverFeatures
 
 @MainActor
+@Suite(.dependencies { try $0.bootstrapDatabase() })
 struct SettingsTests {
     // MARK: - PDF Quality Tests
 
@@ -20,9 +26,16 @@ struct SettingsTests {
     @Test
     func pdfQualityNames() throws {
         #expect(PDFQuality.lossless.name == "100% - Lossless")
-        #expect(PDFQuality.good.name == "75% - Good (Default)")
+        #expect(PDFQuality.good.name == "75% - Good")
         #expect(PDFQuality.normal.name == "50% - Normal")
         #expect(PDFQuality.small.name == "25% - Small")
+    }
+
+    /// The picker marks the quality the stored key falls back to, not a case named by hand - the
+    /// two drifted apart once already.
+    @Test
+    func theDefaultPdfQualityComesFromTheStoredKey() throws {
+        #expect(PDFQuality.default == .lossless)
     }
 
     // MARK: - Storage Type Tests
@@ -31,7 +44,7 @@ struct SettingsTests {
     func storageTypeTitles() throws {
         #if os(macOS)
         #expect(StorageType.iCloudDrive.title == "iCloud Drive")
-        #expect(StorageType.local(URL(fileURLWithPath: "/test")).title == "Drive")
+        #expect(StorageType.local(URL(fileURLWithPath: "/test")).title == "Folder")
         #else
         #expect(StorageType.iCloudDrive.title == "iCloud Drive")
         #expect(StorageType.appContainer.title == "Local")
@@ -103,27 +116,125 @@ struct SettingsTests {
         }
     }
 
-    // MARK: - Mail Sheet Tests
+    // MARK: - Diagnostics Report Tests
 
     @Test
-    func showMailSheet() async throws {
-        let store = TestStore(initialState: Settings.State()) {
+    func contactSupportShowsTheConsentDialogImmediatelyWithoutWaitingForTheReport() async throws {
+        let report = DiagnosticsReport(filename: "Diagnostics-Report.html", data: Data())
+        var initialState = Settings.State()
+        initialState.diagnosticsReportFlow.report = report
+        let store = TestStore(initialState: initialState) {
             Settings()
+        } withDependencies: {
+            $0.diagnosticsMail.createReport = { report }
         }
 
-        await store.send(.binding(.set(\.isShowingMailSheet, true))) {
-            $0.isShowingMailSheet = true
+        await store.send(.diagnosticsReportFlow(.start())) {
+            $0.diagnosticsReportFlow.report = nil
+            $0.diagnosticsReportFlow.isCreatingReport = true
+            $0.diagnosticsReportFlow.isShowingConsent = true
+        }
+        await store.receive(\.diagnosticsReportFlow.reportCreated) {
+            $0.diagnosticsReportFlow.report = report
+            $0.diagnosticsReportFlow.isCreatingReport = false
         }
     }
 
     @Test
-    func hideMailSheet() async throws {
-        let store = TestStore(initialState: Settings.State(isShowingMailSheet: true)) {
+    func sendWithReportTappedConfirmsSendingWhileTheReportIsStillLoading() async throws {
+        let store = TestStore(initialState: Settings.State()) {
             Settings()
         }
 
-        await store.send(.binding(.set(\.isShowingMailSheet, false))) {
-            $0.isShowingMailSheet = false
+        await store.send(.diagnosticsReportFlow(.sendWithReportTapped)) {
+            $0.diagnosticsReportFlow.didConfirmSending = true
+        }
+    }
+
+    @Test
+    func sendWithReportTappedDeliversTheMailWhenTheReportIsAlreadyReady() async throws {
+        let report = DiagnosticsReport(filename: "Diagnostics-Report.html", data: Data())
+        let deliveredMails = LockIsolated<[DiagnosticsMail]>([])
+        var initialState = Settings.State()
+        initialState.diagnosticsReportFlow.report = report
+        let store = TestStore(initialState: initialState) {
+            Settings()
+        } withDependencies: {
+            $0.diagnosticsMail.send = { mail in
+                deliveredMails.withValue { $0.append(mail) }
+                return true
+            }
+        }
+
+        await store.send(.diagnosticsReportFlow(.sendWithReportTapped)) {
+            $0.diagnosticsReportFlow.didConfirmSending = true
+            #if os(iOS)
+            $0.diagnosticsReportFlow.isShowingMailSheet = true
+            #endif
+        }
+        #if os(macOS)
+        await store.receive(\.diagnosticsReportFlow.mailFinished)
+        await store.receive(\.diagnosticsReportFlow.delegate.mailSent)
+        #endif
+        await store.finish()
+
+        #if os(iOS)
+        #expect(store.state.diagnosticsReportFlow.mail == DiagnosticsMail(report: report, extraAttachments: []))
+        #else
+        #expect(deliveredMails.value == [DiagnosticsMail(report: report, extraAttachments: [])])
+        #endif
+    }
+
+    @Test
+    func sendWithoutReportTappedDeliversTheMailImmediatelyWithoutTheReport() async throws {
+        let report = DiagnosticsReport(filename: "Diagnostics-Report.html", data: Data())
+        let deliveredMails = LockIsolated<[DiagnosticsMail]>([])
+        var initialState = Settings.State()
+        initialState.diagnosticsReportFlow.report = report
+        initialState.diagnosticsReportFlow.isCreatingReport = true
+        let store = TestStore(initialState: initialState) {
+            Settings()
+        } withDependencies: {
+            // Nothing to attach, so macOS falls back to `mailto:` and the mail did not leave yet.
+            $0.diagnosticsMail.send = { mail in
+                deliveredMails.withValue { $0.append(mail) }
+                return false
+            }
+        }
+
+        await store.send(.diagnosticsReportFlow(.sendWithoutReportTapped)) {
+            $0.diagnosticsReportFlow.report = nil
+            $0.diagnosticsReportFlow.isCreatingReport = false
+            #if os(iOS)
+            $0.diagnosticsReportFlow.isShowingMailSheet = true
+            #endif
+        }
+        #if os(macOS)
+        await store.receive(\.diagnosticsReportFlow.mailFinished)
+        #endif
+        await store.finish()
+
+        #if os(iOS)
+        #expect(store.state.diagnosticsReportFlow.mail == DiagnosticsMail(report: nil, extraAttachments: []))
+        #else
+        #expect(deliveredMails.value == [DiagnosticsMail(report: nil, extraAttachments: [])])
+        #endif
+    }
+
+    @Test
+    func cancelContactSupportTappedDiscardsTheReport() async throws {
+        let report = DiagnosticsReport(filename: "Diagnostics-Report.html", data: Data())
+        var initialState = Settings.State()
+        initialState.diagnosticsReportFlow.isShowingConsent = true
+        initialState.diagnosticsReportFlow.report = report
+        initialState.diagnosticsReportFlow.isCreatingReport = true
+        let store = TestStore(initialState: initialState) {
+            Settings()
+        }
+
+        await store.send(.diagnosticsReportFlow(.cancelTapped)) {
+            $0.diagnosticsReportFlow.report = nil
+            $0.diagnosticsReportFlow.isCreatingReport = false
         }
     }
 
@@ -133,7 +244,7 @@ struct SettingsTests {
     func premiumSectionInitialized() throws {
         let state = Settings.State()
 
-        #expect(state.premiumSection.premiumStatus == .inactive)
+        #expect(state.premiumSection.premiumStatus == .loading)
     }
 
     @Test
@@ -162,7 +273,7 @@ struct SettingsTests {
         let state = Settings.State()
 
         #expect(state.destination == nil)
-        #expect(state.isShowingMailSheet == false)
+        #expect(state.diagnosticsReportFlow == DiagnosticsReportFlow.State())
     }
 
     @Test
@@ -227,6 +338,87 @@ struct SettingsTests {
             $0.showObservedFolderPicker = true
         }
     }
+
+    // MARK: - Settings Pane Tests
+
+    @Test
+    func onPaneSelectedOpensTheMatchingDestination() async throws {
+        let store = TestStore(initialState: Settings.State()) {
+            Settings()
+        }
+
+        await store.send(.onPaneSelected(.searchIndex)) {
+            $0.$selectedPaneID.withLock { $0 = SettingsPane.searchIndex.rawValue }
+            $0.destination = .searchIndex(SearchIndexSettings.State())
+        }
+
+        await store.send(.onPaneSelected(.storage)) {
+            $0.$selectedPaneID.withLock { $0 = SettingsPane.storage.rawValue }
+            $0.destination = .archiveStorage(StorageSelection.State())
+        }
+
+        await store.send(.onPaneSelected(.appleIntelligence)) {
+            $0.$selectedPaneID.withLock { $0 = SettingsPane.appleIntelligence.rawValue }
+            $0.destination = .appleIntelligenceSettings(AppleIntelligenceSettings.State())
+        }
+
+        await store.send(.onPaneSelected(.advanced)) {
+            $0.$selectedPaneID.withLock { $0 = SettingsPane.advanced.rawValue }
+            $0.destination = .expertSettings(ExpertSettings.State())
+        }
+    }
+
+    @Test
+    func onPaneSelectedClearsTheDestinationForPlainPanes() async throws {
+        let store = TestStore(initialState: Settings.State(destination: .searchIndex(SearchIndexSettings.State()))) {
+            Settings()
+        }
+
+        await store.send(.onPaneSelected(.about)) {
+            $0.$selectedPaneID.withLock { $0 = SettingsPane.about.rawValue }
+            $0.destination = nil
+        }
+    }
+
+    @Test
+    func settingsWindowAppearedRestoresThePersistedPane() async throws {
+        var initialState = Settings.State()
+        initialState.$selectedPaneID.withLock { $0 = "advanced" }
+
+        let store = TestStore(initialState: initialState) {
+            Settings()
+        }
+
+        await store.send(.onSettingsWindowAppeared) {
+            $0.destination = .expertSettings(ExpertSettings.State())
+        }
+    }
+
+    @Test
+    func settingsWindowAppearedFallsBackToGeneral() async throws {
+        var initialState = Settings.State()
+        initialState.$selectedPaneID.withLock { $0 = "nonsense" }
+
+        let store = TestStore(initialState: initialState) {
+            Settings()
+        }
+
+        await store.send(.onSettingsWindowAppeared)
+
+        #expect(store.state.destination == nil)
+        #expect(store.state.selectedPane == .general)
+    }
+
+    @Test
+    func settingsWindowDisappearedDropsTheDestination() async throws {
+        let store = TestStore(initialState: Settings.State(destination: .searchIndex(SearchIndexSettings.State()))) {
+            Settings()
+        }
+
+        await store.send(.onSettingsWindowDisappeared) {
+            $0.destination = nil
+        }
+    }
     #endif
 
     // MARK: - URL Constants Tests
@@ -248,16 +440,15 @@ struct SettingsTests {
         let state2 = Settings.State()
 
         // States with same values should be equal
-        #expect(state1.isShowingMailSheet == state2.isShowingMailSheet)
-        #expect(state1.destination == state2.destination)
+        #expect(state1 == state2)
     }
 
     @Test
     func stateInequality() throws {
-        let state1 = Settings.State(isShowingMailSheet: false)
-        let state2 = Settings.State(isShowingMailSheet: true)
+        let state1 = Settings.State(destination: nil)
+        let state2 = Settings.State(destination: .legal)
 
-        #expect(state1.isShowingMailSheet != state2.isShowingMailSheet)
+        #expect(state1 != state2)
     }
 
     // MARK: - Action Tests
@@ -285,6 +476,17 @@ struct SettingsTests {
     }
 
     @Test
+    func onPremiumTapped() async throws {
+        let store = TestStore(initialState: Settings.State()) {
+            Settings()
+        }
+
+        await store.send(.onPremiumTapped) {
+            $0.destination = .premium
+        }
+    }
+
+    @Test
     func onAppleIntelligenceSettingsTapped() async throws {
         let store = TestStore(initialState: Settings.State()) {
             Settings()
@@ -292,6 +494,17 @@ struct SettingsTests {
 
         await store.send(.onAppleIntelligenceSettingsTapped) {
             $0.destination = .appleIntelligenceSettings(.init())
+        }
+    }
+
+    @Test
+    func navigateToSearchIndex() async throws {
+        let store = TestStore(initialState: Settings.State()) {
+            Settings()
+        }
+
+        await store.send(.onSearchIndexTapped) {
+            $0.destination = .searchIndex(SearchIndexSettings.State())
         }
     }
 }
