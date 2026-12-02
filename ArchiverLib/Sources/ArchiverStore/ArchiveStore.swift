@@ -13,6 +13,9 @@ import Logging
 import PDFKit.PDFDocument
 import Shared
 import Sharing
+#if os(iOS)
+import UIKit
+#endif
 
 public actor ArchiveStore: Log {
     public static let shared: ArchiveStore = {
@@ -35,7 +38,14 @@ public actor ArchiveStore: Log {
 
     private static let availableProvider: [any FolderProvider.Type] = [ICloudFolderProvider.self, LocalFolderProvider.self]
 
-    private var archiveFolder: URL!
+    private(set) var archiveFolder: URL!
+    /// The running storage switch: save, delete and the import destination wait for it, so nothing writes into the old folders.
+    private var switchTask: Task<Void, any Swift.Error>?
+    /// Lets the switch's own final reload install the new providers while `switchTask` is still set.
+    private var switchMayInstall = false
+    private let pathManager: PathManager
+    /// Old document path to new URL after the last switch: a save that waited for it still holds the old URL.
+    private var movedDocuments: [String: URL] = [:]
     private var untaggedFolders: [URL] = []
     private var providers: [any FolderProvider] = []
     private var folderObservationTasks: [Task<Void, Never>] = []
@@ -43,20 +53,99 @@ public actor ArchiveStore: Log {
     /// interleaves with the first, and the superseded run must install nothing.
     private var updateCount = 0
 
-    init() {
+    init(pathManager: PathManager = .shared) {
+        self.pathManager = pathManager
         Logger.archiveStore.trace("[ArchiveStore] init called")
     }
 
     public func update(with type: StorageType) async throws {
-        try await PathManager.shared.setArchiveUrl(with: type)
-        try await reloadArchiveDocuments()
+        guard switchTask == nil else { throw StorageSwitchError.switchInProgress }
+        let task = Task { try await self.performSwitch(to: type) }
+        switchTask = task
+        try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    var isSwitchingStorage: Bool { switchTask != nil }
+
+    /// Waiting callers resume after the switch has set the new `archiveFolder`, so they target the new location.
+    private func waitForSwitch() async {
+        while let task = switchTask {
+            _ = await task.result
+        }
+    }
+
+    private func performSwitch(to type: StorageType) async throws {
+        // `switchTask` is reset only after the reload has set the new archive folder.
+        defer {
+            switchMayInstall = false
+            switchTask = nil
+        }
+        updateCount += 1
+
+        // Nothing may watch the old folders while documents are copied.
+        for provider in providers {
+            await provider.stop()
+        }
+        providers = []
+        folderObservationTasks.forEach { $0.cancel() }
+        folderObservationTasks = []
+
+        // Cancelling (also when iOS ends the background time) rolls the copy phase back.
+        let manager = pathManager
+        movedDocuments = [:]
+        let work = Task { try await manager.setArchiveUrl(with: type) }
+        #if os(iOS)
+        let backgroundTask = await MainActor.run {
+            let box = BackgroundTaskBox()
+            box.identifier = UIApplication.shared.beginBackgroundTask(withName: "StorageSwitch") {
+                work.cancel()
+                box.end()
+            }
+            return box
+        }
+        #endif
+        let result = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
+        #if os(iOS)
+        await backgroundTask.end()
+        #endif
+
+        switchMayInstall = true
+        // On failure the old location stays active: watch it again.
+        switch result {
+        case .success(let moved):
+            movedDocuments = moved
+            try await reloadArchive()
+
+        case .failure(let error):
+            try? await reloadArchive()
+            throw error
+        }
+    }
+
+    private func currentURL(of url: URL) -> URL {
+        movedDocuments[StorageMigration.key(url)] ?? url
+    }
+
+    func setSwitchTaskForTesting(_ task: Task<Void, any Swift.Error>?) {
+        switchTask = task
+    }
+
+    private func reloadArchive() async throws {
+        folderObservationTasks.forEach { $0.cancel() }
+        folderObservationTasks.removeAll()
+
+        let archiveUrl = try await pathManager.getArchiveUrl()
+        let untaggedUrl = try await pathManager.getUntaggedUrl()
+        await reload(archiveFolder: archiveUrl, untaggedFolder: untaggedUrl)
     }
 
     public func getUntaggedUrl() async throws -> URL {
-        try await PathManager.shared.getUntaggedUrl()
+        await waitForSwitch()
+        return try await pathManager.getUntaggedUrl()
     }
 
     func update(archiveFolder: URL, untaggedFolders: [URL]) async {
+        guard switchTask == nil || switchMayInstall else { return }
         updateCount += 1
         let updateID = updateCount
 
@@ -162,7 +251,8 @@ public actor ArchiveStore: Log {
     }
 
     public func save(_ document: Document, shouldUpdatePdfMetadata: Bool) async throws {
-        let url = document.url
+        await waitForSwitch()
+        let url = currentURL(of: document.url)
         let filename = Document.createFilename(date: document.date, specification: document.specification, tags: document.tags)
 
         let foldername = String(filename.prefix(4))
@@ -231,19 +321,17 @@ public actor ArchiveStore: Log {
         }
     }
 
-    public func delete(url: URL) async throws {
+    public func delete(url originalUrl: URL) async throws {
+        await waitForSwitch()
+        let url = currentURL(of: originalUrl)
         try DocumentSafety.ensureAvailable(url, for: .moveOrDelete)
         let provider = try await getProvider(for: url)
         try await provider.delete(url: url)
     }
 
     public func reloadArchiveDocuments() async throws {
-        folderObservationTasks.forEach { $0.cancel() }
-        folderObservationTasks.removeAll()
-
-        let archiveUrl = try await PathManager.shared.getArchiveUrl()
-        let untaggedUrl = try await PathManager.shared.getUntaggedUrl()
-        await reload(archiveFolder: archiveUrl, untaggedFolder: untaggedUrl)
+        await waitForSwitch()
+        try await reloadArchive()
     }
 
     func reload(archiveFolder: URL, untaggedFolder: URL) async {
@@ -272,3 +360,16 @@ public actor ArchiveStore: Log {
         return true
     }
 }
+
+#if os(iOS)
+@MainActor
+private final class BackgroundTaskBox {
+    var identifier = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+#endif

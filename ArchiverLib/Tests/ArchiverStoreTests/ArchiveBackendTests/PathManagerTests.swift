@@ -77,6 +77,10 @@ final class PathManagerTests {
         try FileManager.default.createDirectory(at: archiveUrl.appendingPathComponent("2020"), withIntermediateDirectories: true, attributes: nil)
         try FileManager.default.createDirectory(at: archiveUrl.appendingPathComponent("2019"), withIntermediateDirectories: true, attributes: nil)
         try FileManager.default.createDirectory(at: archiveUrl.appendingPathComponent("2018"), withIntermediateDirectories: true, attributes: nil)
+        // empty folders hold no documents and are not moved; only folders with documents are
+        for folder in ["untagged", "2020", "2019", "2018"] {
+            try Data(folder.utf8).write(to: archiveUrl.appendingPathComponent(folder).appendingPathComponent("doc.pdf"))
+        }
         // folders that should not be copied
         try FileManager.default.createDirectory(at: archiveUrl.appendingPathComponent("inbox"), withIntermediateDirectories: true, attributes: nil)
         try FileManager.default.createDirectory(at: archiveUrl.appendingPathComponent("test"), withIntermediateDirectories: true, attributes: nil)

@@ -417,7 +417,10 @@ struct AppFeature {
             if safetyError == .notFullyDownloaded {
                 try? await archiveStore.startDownloadOf(url)
             }
-            NotificationCenter.default.postAlert(safetyError)
+        }
+        // Any refusal with a message must be visible, or a save or delete looks as if it worked.
+        if error is any LocalizedError {
+            NotificationCenter.default.postAlert(error)
         }
     }
 

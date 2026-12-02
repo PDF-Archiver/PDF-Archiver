@@ -104,6 +104,11 @@ final class LocalFolderProvider: FolderProvider {
                 }
                 let normalizedUrl = url.normalized()
                 guard let id = normalizedUrl.uniqueId() else {
+                    // A file deleted or moved between the walk and this read is no error.
+                    if !FileManager.default.fileExists(atPath: url.path) {
+                        log.info("Skipping a file that disappeared while scanning.", metadata: ["url": "\(LogRedact.shape(url))"])
+                        return nil
+                    }
                     log.errorAndAssert("Could not fetch unique id from url.", metadata: ["url": "\(LogRedact.shape(url))"])
                     return nil
                 }

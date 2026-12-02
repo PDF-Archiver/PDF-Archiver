@@ -128,6 +128,26 @@ public actor DocumentProcessor {
         }
     }
 
+    /// Keeps a PDF in the staging folder without processing it, for when the destination cannot be resolved right now.
+    /// `processStagedFiles` picks it up later.
+    public func stagePdf(_ data: Data, filename: String?) {
+        do {
+            _ = try Staging.persist(pdfData: data, filename: filename, in: stagingFolder)
+        } catch {
+            Logger.documentProcessor.errorAndAssert("Staging a PDF failed", metadata: ["error": "\(LogRedact.describe(error))"])
+        }
+    }
+
+    /// Keeps scanned pages in the staging folder without processing them; see ``stagePdf(_:filename:)``.
+    public func stageScan(_ pages: [CGImage], pdfQuality: PDFQuality) async {
+        do {
+            let jpegs = try await Self.encodeJpegs(pages, quality: CGFloat(pdfQuality.rawValue))
+            _ = try Staging.persist(imageJpegs: jpegs, in: stagingFolder)
+        } catch {
+            Logger.documentProcessor.errorAndAssert("Staging a scan failed", metadata: ["error": "\(LogRedact.describe(error))"])
+        }
+    }
+
     /// Enqueue everything currently in the staging folder that is not already
     /// in flight — files from the Share Extension, recovered files from an
     /// interrupted run, or files placed there by other means.
