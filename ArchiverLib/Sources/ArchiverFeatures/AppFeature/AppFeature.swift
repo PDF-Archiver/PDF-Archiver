@@ -9,6 +9,7 @@ import ArchiverDatabase
 import ArchiverModels
 import ArchiverStore
 import ComposableArchitecture
+import CoreSpotlight
 import Logging
 import Shared
 import SQLiteData
@@ -85,6 +86,7 @@ struct AppFeature {
         case crashReportOffer(CrashReportOffer.Action)
         case inboxChanged([Document])
         case onLongBackgroundTask
+        case onOpenDocumentURL(Document.ID)
         case onScenePhaseChanged(old: ScenePhase, new: ScenePhase)
         case onWidgetTagTapped
         case premiumStatusChanged(PremiumStatus)
@@ -97,6 +99,7 @@ struct AppFeature {
     @Dependency(\.defaultDatabase) var database
     @Dependency(\.documentProcessor) var documentProcessor
     @Dependency(\.indexScheduler) var indexScheduler
+    @Dependency(\.spotlightStore) var spotlightStore
     @Dependency(\.archiveStore) var archiveStore
     @Dependency(\.widgetStore) var widgetStore
     @Dependency(\.premium) var premium
@@ -310,8 +313,20 @@ struct AppFeature {
                         // Its own effect: the scheduling above returns at once, while this one runs
                         // for as long as the app is open.
                         await indexScheduler.indexWhileAppIsOpen()
+                    },
+                    // Only talks to the system's Spotlight index, never to the files.
+                    .run(priority: .background) { _ in
+                        await spotlightStore.keepIndexInSync()
                     }
                 )
+
+            case .onOpenDocumentURL(let documentId):
+                // A stale link or Spotlight entry may name a document that is gone or was renamed
+                // (a path-hashed ID follows the file name); only an existing document is opened.
+                let exists = withErrorReporting { try database.read { try Document.find(documentId).fetchOne($0) } }.flatMap(\.self) != nil
+                guard exists else { return .none }
+                state.selectedTab = .search
+                return .send(.archiveList(.selectionChanged(documentId)))
 
             case .onScenePhaseChanged(old: let old, new: let new):
                 guard old != new, new == .active else { return .none }
@@ -554,7 +569,15 @@ struct AppView: View {
                 store.send(.onWidgetTagTapped)
 
             default:
-                break
+                if let documentId = DeepLink.documentID(from: url) {
+                    store.send(.onOpenDocumentURL(documentId))
+                }
+            }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+               let documentId = Int(identifier) {
+                store.send(.onOpenDocumentURL(documentId))
             }
         }
     }
