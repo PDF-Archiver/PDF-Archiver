@@ -43,11 +43,22 @@ actor PathManager: Log {
 
     static let shared = PathManager()
 
-    @Shared(.archivePathType) private(set) var archivePathType: StorageType?
+    @Shared private(set) var archivePathType: StorageType?
 
     private let fileManager = FileManager.default
+    /// Runs before anything is copied: a path that cannot be stored must not lead to deleted sources.
+    private let prepareTarget: @Sendable (StorageType) throws -> Void
 
-    private init() {}
+    private init() {
+        _archivePathType = Shared(.archivePathType)
+        prepareTarget = ensureStorableAsArchive
+    }
+
+    /// Tests pass their own storage so the persisted setting stays untouched.
+    init(archivePathType: Shared<StorageType?>, prepareTarget: @escaping @Sendable (StorageType) throws -> Void = ensureStorableAsArchive) {
+        _archivePathType = archivePathType
+        self.prepareTarget = prepareTarget
+    }
 
     func getArchiveUrl() throws -> URL {
         let archiveURL = try archivePathType.getPath().getArchiveUrl()
@@ -61,7 +72,9 @@ actor PathManager: Log {
         return untaggedURL
     }
 
-    func setArchiveUrl(with type: StorageType) throws {
+    /// - Returns: the old-to-new URL of every document the switch moved.
+    @discardableResult
+    func setArchiveUrl(with type: StorageType) throws -> [String: URL] {
         if type == .iCloudDrive {
             guard fileManager.iCloudDriveURL != nil else { throw PathError.iCloudDriveNotFound }
         }
@@ -71,41 +84,36 @@ actor PathManager: Log {
         let newArchiveUrl = try type.getArchiveUrl()
         let oldArchiveUrl = try archivePathType.getPath().getArchiveUrl()
 
+        // A custom folder that is gone (drive not connected) must not be replaced by an empty archive.
+        if case .local(let url)? = archivePathType, !fileManager.directoryExists(at: url) {
+            throw StorageSwitchError.sourceUnreachable
+        }
+
         guard newArchiveUrl != oldArchiveUrl else {
             log.errorAndAssert("Old and new archive url should be different", metadata: ["newArchiveUrl": "\(LogRedact.shape(newArchiveUrl))"])
-            return
+            return [:]
         }
 
-        let contents = try fileManager.contentsOfDirectory(at: oldArchiveUrl, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
-            .filter(\.hasDirectoryPath)
-            .filter { folderUrl in
-                folderUrl.lastPathComponent.isNumeric || folderUrl.lastPathComponent == "untagged"
+        try StorageMigration.ensureDistinct(old: oldArchiveUrl, new: newArchiveUrl)
+
+        // The old archive stays active unless every document is verified at the new location.
+        let migration = StorageMigration()
+        try migration.preflight(archive: oldArchiveUrl)
+        try fileManager.createFolderIfNotExists(newArchiveUrl)
+        try prepareTarget(type)
+        do { try Task.checkCancellation() } catch { throw StorageSwitchError.interrupted }
+        let outcome: StorageMigration.Outcome
+        do {
+            outcome = try migration.migrate(from: oldArchiveUrl, to: newArchiveUrl) {
+                self.$archivePathType.withLock { $0 = type }
             }
-
-        var moveError: (any Error)?
-        for folder in contents {
-            let destination = newArchiveUrl.appendingPathComponent(folder.lastPathComponent)
-
-            do {
-                if fileManager.directoryExists(at: destination) {
-                    try fileManager.moveContents(of: folder, to: destination)
-                } else {
-                    try fileManager.moveItem(at: folder, to: destination)
-                }
-            } catch {
-                // we do not want to abort the move process - save error and show it later
-                moveError = error
-            }
+        } catch is CancellationError {
+            throw StorageSwitchError.interrupted
         }
-
-        // Save the new path even if some folders could not be moved: the user chose the
-        // new location and should continue working there - the error below only informs
-        // about the documents that were left behind at the old location.
-        self.$archivePathType.withLock { $0 = type }
-
-        if let moveError {
-            throw moveError
+        if outcome.remaining > 0 {
+            NotificationCenter.default.postAlert(StorageSwitchError.documentsRemainAtOldLocation(count: outcome.remaining))
         }
+        return outcome.moved
     }
 }
 

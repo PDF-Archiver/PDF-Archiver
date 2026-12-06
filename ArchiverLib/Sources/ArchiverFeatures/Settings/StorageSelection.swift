@@ -65,6 +65,8 @@ struct StorageSelection {
                 return .none
 
             case .moveToStorageTypeStart(let type):
+                // A switch is already running: its end resets `isProcessing`, not this tap.
+                guard !state.isProcessing else { return .none }
                 state.isProcessing = true
 
                 return .run { send in
@@ -73,6 +75,7 @@ struct StorageSelection {
                         await send(.moveToStorageTypeEndWithNew(type))
                     } catch {
                         await notificationCenter.postAlert(error)
+                        if (error as? StorageSwitchError) == .switchInProgress { return }
                         await send(.moveToStorageTypeEndWithNew(nil))
                     }
                 }

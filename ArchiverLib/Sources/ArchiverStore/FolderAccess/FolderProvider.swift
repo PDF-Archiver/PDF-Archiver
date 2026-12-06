@@ -37,7 +37,7 @@ extension FolderProvider {
     func save(data: Data, at url: URL) throws {
         try FileManager.default.createFolderIfNotExists(url.deletingLastPathComponent())
         try ensureNothingExists(at: url)
-        try data.write(to: url)
+        try data.write(to: url, options: .atomic)
     }
 
     func fetch(url: URL) throws -> Data {
