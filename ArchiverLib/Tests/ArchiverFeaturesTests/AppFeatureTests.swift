@@ -15,6 +15,7 @@ import Testing
     try $0.bootstrapDatabase()
     // The launch task logs the app state, which reads this count.
     $0.archiveIndexer.pendingTextCount = { 0 }
+    $0.spotlightStore.keepIndexInSync = { }
 })
 struct AppFeatureTests {
     // MARK: - Tab Selection Tests
@@ -500,6 +501,31 @@ struct AppFeatureTests {
         await store.send(.archiveList(.documentDetails(.presented(.delegate(.deleteDocument(rows[2]))))))
         #expect(store.state.archiveList.documentDetails?.document.id == rows[1].id)
         await store.finish()
+    }
+
+    // MARK: - Document links
+
+    @Test
+    func openingAKnownDocumentSelectsItInTheArchive() async throws {
+        try await Self.seedArchive()
+        let store = TestStore(initialState: AppFeature.State(selectedTab: .inbox)) {
+            AppFeature()
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.onOpenDocumentURL(-1))
+        await store.receive(\.archiveList.selectionChanged)
+        #expect(store.state.selectedTab == .search)
+        #expect(store.state.archiveList.documentDetails?.document.id == -1)
+    }
+
+    @Test
+    func openingAnUnknownDocumentChangesNothing() async throws {
+        let store = TestStore(initialState: AppFeature.State(selectedTab: .inbox)) {
+            AppFeature()
+        }
+
+        await store.send(.onOpenDocumentURL(999))
     }
 
     // MARK: - Helpers
