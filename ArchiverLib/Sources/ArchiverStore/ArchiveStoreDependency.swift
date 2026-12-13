@@ -46,19 +46,19 @@ extension ArchiveStoreDependency: DependencyKey {
         // queue behind would only have picked the same iCloud provider back out again.
         startDownloadOf: { url in
             Logger.archiveStore.notice("Requesting iCloud download", metadata: ["document": "\(LogRedact.token(url))"])
-            try await withCheckedThrowingContinuation { continuation in
-                iCloudDownloadQueue.async {
-                    continuation.resume(with: Result { try FileManager.default.startDownloadingUbiquitousItem(at: url) })
-                }
+            try await onICloudQueue {
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
             }
         },
         // Bypasses ArchiveStore/FolderProviderActor on purpose, mirroring `startDownloadOf`.
         evictDocumentAt: { url in
-            // Asks the file, not the storage type: a stored `nil` means the default iCloud archive,
-            // and a custom folder may lie inside iCloud Drive.
-            guard try url.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem == true else { return }
-            Logger.archiveStore.notice("Evicting local copy", metadata: ["document": "\(LogRedact.token(url))"])
-            try FileManager.default.evictUbiquitousItem(at: url)
+            try await onICloudQueue {
+                // Asks the file, not the storage type: a stored `nil` means the default iCloud archive,
+                // and a custom folder may lie inside iCloud Drive.
+                guard try url.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem == true else { return }
+                Logger.archiveStore.notice("Evicting local copy", metadata: ["document": "\(LogRedact.token(url))"])
+                try FileManager.default.evictUbiquitousItem(at: url)
+            }
         },
         deleteDocumentAt: { url in
             try await ArchiveStore.shared.delete(url: url)
@@ -75,9 +75,28 @@ extension ArchiveStoreDependency: DependencyKey {
     )
 }
 
-// `startDownloadingUbiquitousItem` waits on the iCloud daemon, at times for minutes. On the
-// cooperative pool the inbox prefetch blocked every thread with it and stalled all async work.
-private let iCloudDownloadQueue = DispatchQueue(label: "de.JulianKahnert.PDFArchiver.icloud-download", qos: .utility)
+// `startDownloadingUbiquitousItem` and `evictUbiquitousItem` wait on the iCloud daemon, at times
+// for minutes. On the cooperative pool the inbox prefetch blocked every thread with it.
+private let iCloudDownloadQueue: DispatchQueue = {
+    let queue = DispatchQueue(label: "de.JulianKahnert.PDFArchiver.icloud-download", qos: .utility)
+    queue.setSpecific(key: iCloudQueueKey, value: ())
+    return queue
+}()
+
+private let iCloudQueueKey = DispatchSpecificKey<Void>()
+
+/// Runs a blocking iCloud daemon call on `iCloudDownloadQueue`, off the cooperative pool.
+func onICloudQueue<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
+    try await withCheckedThrowingContinuation { continuation in
+        iCloudDownloadQueue.async {
+            continuation.resume(with: Swift.Result { try work() })
+        }
+    }
+}
+
+var isOnICloudQueue: Bool {
+    DispatchQueue.getSpecific(key: iCloudQueueKey) != nil
+}
 
 public extension DependencyValues {
     var archiveStore: ArchiveStoreDependency {

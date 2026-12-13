@@ -19,6 +19,9 @@ import Synchronization
 public struct DistinctFetchKey<Value: Equatable & Sendable>: SharedReaderKey {
     let database: any DatabaseReader
     let request: any FetchKeyRequest<Value>
+    /// Set once the subscription's synchronous first fetch has delivered the value `load` is
+    /// about to ask for; a class, so the copy Sharing keeps for `load` sees it.
+    private let subscriptionDelivered = SubscriptionHandoff()
 #if DEBUG
     let isDefaultDatabase: Bool
 #endif
@@ -51,7 +54,7 @@ public struct DistinctFetchKey<Value: Equatable & Sendable>: SharedReaderKey {
         }
 #endif
         // The initial value arrives synchronously from the subscription's first fetch.
-        guard case .userInitiated = context else {
+        guard case .userInitiated = context, !subscriptionDelivered.take() else {
             continuation.resumeReturningInitialValue()
             return
         }
@@ -74,23 +77,19 @@ public struct DistinctFetchKey<Value: Equatable & Sendable>: SharedReaderKey {
                 return lhs == rhs
             }
 
-        // After `load(_:)` the reference already holds the first fetch.
-        let skipsNext: Mutex<Bool>
-        switch context {
-        case .initialValue:
-            skipsNext = Mutex(false)
-
-        case .userInitiated:
-            skipsNext = Mutex(true)
-        }
+        // A key change subscribes first and loads right after. The first fetch arrives
+        // synchronously here, so it is the loaded value and `load` skips its own fetch.
+        let isFirst = Mutex(true)
         let cancellable = observation.start(in: database, scheduling: ImmediateScheduler()) { error in
             subscriber.yield(throwing: error)
-        } onChange: { result in
-            let skip = skipsNext.withLock { value in
+        } onChange: { [subscriptionDelivered] result in
+            let isFirstValue = isFirst.withLock { value in
                 defer { value = false }
                 return value
             }
-            guard !skip else { return }
+            if isFirstValue, case .userInitiated = context, case .success = result {
+                subscriptionDelivered.mark()
+            }
             subscriber.yield(with: result.map(Optional.some))
         }
         return SharedSubscription {
@@ -121,6 +120,22 @@ public struct FetchAllRequest<Row: QueryRepresentable>: FetchKeyRequest where Ro
 
     public func fetch(_ db: Database) throws -> [Row.QueryOutput] {
         try SQLQueryExpression(query, as: Row.self).fetchAll(db)
+    }
+}
+
+private final class SubscriptionHandoff: Sendable {
+    private let isDelivered = Mutex(false)
+
+    func mark() {
+        isDelivered.withLock { $0 = true }
+    }
+
+    /// Whether a value was handed over since the last call; a later `load` fetches again.
+    func take() -> Bool {
+        isDelivered.withLock { value in
+            defer { value = false }
+            return value
+        }
     }
 }
 

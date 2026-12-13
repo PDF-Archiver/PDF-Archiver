@@ -162,10 +162,42 @@ struct AppFeatureTests {
 
         await store.send(.projectionChanged(store.state.projection)) {
             $0.archiveList.searchSuggestedTokens = [.tag("bill"), .tag("work"), .year(2024), .year(2023)]
+            $0.tabBar = TabBarContent(untaggedCount: 1, topTags: ["bill", "work"], taggedYears: [2024, 2023])
         }
 
         #expect(widgetUpdates.value.first?.0 == [2024: 3, 2023: 1])
         #expect(widgetUpdates.value.first?.1 == 1)
+    }
+
+    /// Every tab bar rebuild re-selects the active search tab in UIKit; one per reconcile commit
+    /// kept the main thread busy until the watchdog killed the app (0x8BADF00D in 4.9.0, build 650).
+    @Test
+    func aReconcileDoesNotRebuildTheTabBarUntilItSettles() async throws {
+        let settled = TabBarContent(untaggedCount: 2, topTags: ["bill"], taggedYears: [2024])
+        var state = AppFeature.State()
+        state.tabBar = settled
+        let store = TestStore(initialState: state) {
+            AppFeature()
+        } withDependencies: {
+            $0.widgetStore.updateWidget = { _, _ in }
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        for chunk in 1...3 {
+            await store.send(.projectionChanged(AppProjection(isReconciling: true,
+                                                              untaggedCount: 2 + chunk,
+                                                              yearCounts: [2024: chunk],
+                                                              taggedYears: Array((2024 - chunk)...2024).reversed(),
+                                                              topTags: ["bill", "tag\(chunk)"])))
+            #expect(store.state.tabBar == settled)
+        }
+
+        await store.send(.projectionChanged(AppProjection(isReconciling: false,
+                                                          untaggedCount: 5,
+                                                          yearCounts: [2024: 3],
+                                                          taggedYears: [2024, 2023],
+                                                          topTags: ["bill", "work"])))
+        #expect(store.state.tabBar == TabBarContent(untaggedCount: 5, topTags: ["bill", "work"], taggedYears: [2024, 2023]))
     }
 
     /// The tab suggestions and the widget at launch depend on the bridge itself delivering, not

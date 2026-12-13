@@ -25,6 +25,19 @@ struct AppProjection: Equatable, Sendable {
     var topTags: [String] = []
 }
 
+/// What the tab bar shows from the projection: the inbox badge and the sidebar's tag and year tabs.
+struct TabBarContent: Equatable {
+    var untaggedCount = 0
+    var topTags: [String] = []
+    var taggedYears: [Int] = []
+}
+
+extension TabBarContent {
+    init(_ projection: AppProjection) {
+        self.init(untaggedCount: projection.untaggedCount, topTags: projection.topTags, taggedYears: projection.taggedYears)
+    }
+}
+
 struct AppProjectionRequest: FetchKeyRequest {
     /// How many years and tags the tab bar and the search suggestions offer.
     private static let suggestionLimit = 5

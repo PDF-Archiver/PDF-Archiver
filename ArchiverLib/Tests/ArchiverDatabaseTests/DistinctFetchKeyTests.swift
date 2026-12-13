@@ -54,6 +54,34 @@ struct DistinctFetchKeyTests {
         #expect(published == [["invoice"], ["receipt"]])
     }
 
+    /// A search keystroke swaps the key; the subscription's first fetch is the loaded value, so a
+    /// second fetch for `load` would only double the cost of every search.
+    @Test
+    func aKeyChangeFetchesOnce() async throws {
+        @SharedReader(.distinctFetch(FetchAllRequest(Document.list(tokens: [])))) var rows: [ArchiveSearchRow]
+        let counter = FetchCounter()
+
+        try await $rows.load(.distinctFetch(CountingRequest(counter: counter)))
+
+        #expect(counter.count == 1)
+        #expect(rows.map(\.specification) == ["invoice"])
+    }
+
+    @Test
+    func aLaterLoadStillFetchesTheCurrentRows() async throws {
+        @Dependency(\.defaultDatabase) var database
+        @SharedReader(.distinctFetch(FetchAllRequest(Document.list(tokens: [])))) var rows: [ArchiveSearchRow]
+        let counter = FetchCounter()
+        try await $rows.load(.distinctFetch(CountingRequest(counter: counter)))
+
+        try await database.write { db in
+            try Document.find(-1).update { $0.specification = "receipt" }.execute(db)
+        }
+        try await $rows.load()
+
+        #expect(rows.map(\.specification) == ["receipt"])
+    }
+
     /// Runs `write`, then renames the document to "receipt" and waits for that to arrive, so
     /// anything `write` published is already recorded by then.
     private static func specificationsPublished(after write: () async throws -> Void) async throws -> [[String]] {
@@ -73,5 +101,31 @@ struct DistinctFetchKeyTests {
             break
         }
         return published.withLock { $0 }
+    }
+}
+
+private final class FetchCounter: Hashable, Sendable {
+    private let fetches = Mutex(0)
+
+    var count: Int { fetches.withLock { $0 } }
+
+    func increment() {
+        fetches.withLock { $0 += 1 }
+    }
+
+    static func == (lhs: FetchCounter, rhs: FetchCounter) -> Bool { lhs === rhs }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(self))
+    }
+}
+
+/// The archive list's request, counting how often it runs.
+private struct CountingRequest: FetchKeyRequest {
+    let counter: FetchCounter
+
+    func fetch(_ db: Database) throws -> [ArchiveSearchRow] {
+        counter.increment()
+        return try FetchAllRequest(Document.list(tokens: [])).fetch(db)
     }
 }

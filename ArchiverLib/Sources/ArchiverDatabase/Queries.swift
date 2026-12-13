@@ -185,7 +185,7 @@ extension Document {
 
         return #sql(
             """
-            WITH "ranked" AS (
+            WITH \(content.hits)"ranked" AS (
               SELECT d."id" AS "id",
                      (d."filename" LIKE \(bind: likePattern) ESCAPE '\\') AS "isFilenameHit",
                      \(content.rank) AS "rank",
@@ -209,23 +209,28 @@ extension Document {
     }
 
     private struct ContentFragments {
+        let hits: QueryFragment
         let rank: QueryFragment
         let join: QueryFragment
         let orClause: QueryFragment
         let snippet: QueryFragment
     }
 
-    private static let emptyContentFragments = ContentFragments(rank: "NULL", join: "", orClause: "", snippet: "NULL")
+    private static let emptyContentFragments = ContentFragments(hits: "", rank: "NULL", join: "", orClause: "", snippet: "NULL")
 
     private static func contentFragments(matching ftsQuery: String) -> ContentFragments {
         ContentFragments(
-            rank: #"t."rank""#,
-            join: """
-                LEFT JOIN (
-                  SELECT "rowid", "rank" FROM \(DocumentText.self) WHERE \(DocumentText.self) MATCH \(bind: ftsQuery)
-                ) AS t ON t."rowid" = d."id"
+            // MATERIALIZED: a joined MATCH subquery is flattened into the join loop and reruns the
+            // whole search per document, 19 s instead of 10 ms for "rech" over 5,000 documents.
+            hits: """
+                "contentHits" AS MATERIALIZED (
+                  SELECT "rowid" AS "id", "rank" FROM \(DocumentText.self) WHERE \(DocumentText.self) MATCH \(bind: ftsQuery)
+                ),
+
                 """,
-            orClause: #" OR t."rowid" IS NOT NULL"#,
+            rank: #"t."rank""#,
+            join: #"LEFT JOIN "contentHits" AS t ON t."id" = d."id""#,
+            orClause: #" OR t."id" IS NOT NULL"#,
             snippet: """
                 (SELECT snippet(\(DocumentText.self), 0, '\(raw: snippetOpenMarker)', '\(raw: snippetCloseMarker)', '…', 12)
                    FROM \(DocumentText.self)

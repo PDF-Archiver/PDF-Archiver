@@ -21,4 +21,21 @@ struct ArchiveStoreDependencyTests {
 
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
+
+    /// The download and the eviction block on the iCloud daemon; on the cooperative pool a 4.9.0
+    /// eviction held a thread while the app was killed for not terminating.
+    @Test
+    func iCloudCallsRunOnTheirOwnQueue() async throws {
+        #expect(!isOnICloudQueue)
+        #expect(try await onICloudQueue { isOnICloudQueue })
+    }
+
+    @Test
+    func anICloudCallErrorReachesTheCaller() async throws {
+        struct Refused: Error {}
+
+        await #expect(throws: Refused.self) {
+            try await onICloudQueue { throw Refused() }
+        }
+    }
 }

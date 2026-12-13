@@ -82,7 +82,9 @@ nonisolated public struct ArchiveSearchQuery: Equatable, Sendable {
     /// when a space is typed.
     public var ftsQuery: String? {
         guard includesContent else { return nil }
+        // FTS5 reads its query as a C string, so a NUL ends a quoted term early and the parse throws.
         let terms = text
+            .filter { $0 != "\u{0}" }
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
             .filter { $0.count >= Self.minimumContentTermLength }
