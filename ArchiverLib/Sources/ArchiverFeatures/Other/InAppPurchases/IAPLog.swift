@@ -159,6 +159,24 @@ enum IAPLog {
         }
     }
 
+    /// Remembers whether the status was already logged in this process.
+    private actor LaunchGate {
+        private var claimed = false
+
+        func claim() -> Bool {
+            defer { claimed = true }
+            return !claimed
+        }
+    }
+
+    private static let subscriptionStatusGate = LaunchGate()
+
+    /// ``logSubscriptionStatus()`` at most once per app launch, however often the premium status is read.
+    static func logSubscriptionStatusOncePerLaunch() async {
+        guard await subscriptionStatusGate.claim() else { return }
+        await logSubscriptionStatus()
+    }
+
     /// The renewal state of the app's subscription group: why a subscription is or is not running.
     static func logSubscriptionStatus() async {
         do {

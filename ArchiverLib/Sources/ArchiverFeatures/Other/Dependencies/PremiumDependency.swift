@@ -60,7 +60,7 @@ extension PremiumDependency: DependencyKey {
                 "grantedBy": "\(grantedBy ?? "none")"
             ])
             // Not awaited: the status gates the UI and must not wait for a second StoreKit query.
-            Task { await IAPLog.logSubscriptionStatus() }
+            Task { await IAPLog.logSubscriptionStatusOncePerLaunch() }
             return status
         },
         transactionUpdates: {
