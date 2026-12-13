@@ -29,26 +29,42 @@ struct SnapshotAssembler {
     }
 
     private var currentDocuments: [Int: DocumentInformation] = [:]
-    /// `nil` until the Initial Snapshot went out.
+    /// Sorted, so it is compared without a second sort. `nil` until the Initial Snapshot went out.
     private var lastSent: [DocumentInformation]?
 
     /// Returns the Folder Snapshot to send for `event`, or `nil` when there is nothing new to send.
+    ///
+    /// Sorted by path. Builds no temporary copies of the whole archive: it runs on every batch of
+    /// the query, and each copy of a large archive used to add to the memory peak.
     mutating func apply(_ event: Event) -> [DocumentInformation]? {
         switch event {
         case .initialSnapshot(let results):
-            currentDocuments = Dictionary(results.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            currentDocuments = [:]
+            currentDocuments.reserveCapacity(results.count)
+            // The last result of a duplicate id wins.
+            for document in results {
+                currentDocuments[document.id] = document
+            }
 
         case let .update(added, updated, removed):
-            for change in added + updated {
+            for change in added {
                 currentDocuments[change.id] = change
             }
-            let removed = Set(removed)
-            currentDocuments = currentDocuments.filter { !removed.contains($0.value.url) }
+            for change in updated {
+                currentDocuments[change.id] = change
+            }
+            if !removed.isEmpty {
+                let removed = Set(removed)
+                let removedIDs = currentDocuments.compactMap { removed.contains($0.value.url) ? $0.key : nil }
+                for id in removedIDs {
+                    currentDocuments[id] = nil
+                }
+            }
             guard lastSent != nil else { return nil }
         }
 
-        let documents = Array(currentDocuments.values)
-        guard lastSent?.sorted() != documents.sorted() else { return nil }
+        let documents = currentDocuments.values.sorted()
+        guard lastSent != documents else { return nil }
         lastSent = documents
         return documents
     }
