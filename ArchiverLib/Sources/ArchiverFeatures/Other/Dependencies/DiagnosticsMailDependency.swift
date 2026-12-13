@@ -42,7 +42,8 @@ extension DiagnosticsMailDependency: DependencyKey {
                 using: [DiagnosticsReporter.DefaultReporter.generalInfo.reporter,
                         DiagnosticsReporter.DefaultReporter.appSystemMetadata.reporter,
                         OSLogReporter(),
-                        ArchiveLogFileReporter()],
+                        ArchiveLogFileReporter(),
+                        PurchasesReporter()],
                 filters: [SensitivePathFilter.self]
             )
         },

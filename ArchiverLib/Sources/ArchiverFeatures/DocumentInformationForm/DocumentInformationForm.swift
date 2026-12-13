@@ -401,6 +401,11 @@ struct TabCycleModifier: ViewModifier {
     static let interceptedKeys: Set<KeyEquivalent> = [.tab, KeyEquivalent("\u{19}")]
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        // On macOS SwiftUI rejects focus changes made from the Tab key handler and falls back to the date picker.
+        // The native key-view loop already goes date -> specification -> tags -> save, so Tab is left to it.
+        content
+        #else
         content.onKeyPress(keys: Self.interceptedKeys, phases: [.down, .repeat]) { keyPress in
             // Consume repeats too, so a held key can't leak into the system's own focus movement;
             // only `.down` advances, which keeps the cycle at one step per physical press.
@@ -408,8 +413,38 @@ struct TabCycleModifier: ViewModifier {
             store.send(.onTabKeyPressed(forward: !keyPress.modifiers.contains(.shift)))
             return .handled
         }
+        #endif
     }
 }
+
+#if os(macOS)
+/// Keeps Tab inside the form on macOS: forward Tab on `.save` wraps to `.date`, Shift-Tab on `.date` wraps to `.save`.
+/// Everything else is `.ignored`, so the native key-view loop does the rest. Focus is written to the view's own `@FocusState`
+/// (not through the store), because focus changes made via the store from a key handler are rejected.
+struct TabBoundaryModifier: ViewModifier {
+    let field: DocumentInformationForm.State.Field
+    let focus: FocusState<DocumentInformationForm.State.Field?>.Binding
+
+    func body(content: Content) -> some View {
+        content.onKeyPress(keys: TabCycleModifier.interceptedKeys, phases: [.down, .repeat]) { keyPress in
+            let backward = keyPress.modifiers.contains(.shift) || keyPress.key == KeyEquivalent("\u{19}")
+            switch (field, backward) {
+            case (.save, false):
+                // Consume repeats too, so a held Tab can't leak out of the form; only `.down` moves focus.
+                if keyPress.phase == .down { focus.wrappedValue = .date }
+                return .handled
+
+            case (.date, true):
+                if keyPress.phase == .down { focus.wrappedValue = .save }
+                return .handled
+
+            default:
+                return .ignored
+            }
+        }
+    }
+}
+#endif
 
 struct DocumentInformationFormView: View {
     @Bindable var store: StoreOf<DocumentInformationForm>
@@ -433,8 +468,9 @@ struct DocumentInformationFormView: View {
                     .focusable(false)
                 DatePicker(String(localized: "Date", bundle: #bundle), selection: $store.document.date, displayedComponents: .date)
                     .focused($focusedField, equals: .date)
-                    #if !os(macOS)
-                    // On macOS NSDatePicker tabs through day, month and year itself before leaving.
+                    #if os(macOS)
+                    .modifier(TabBoundaryModifier(field: .date, focus: $focusedField))
+                    #else
                     .modifier(TabCycleModifier(store: store))
                     #endif
                     .listRowSeparator(.hidden)
@@ -494,7 +530,11 @@ struct DocumentInformationFormView: View {
                     }
                     .buttonStyle(.bordered)
                     .focused($focusedField, equals: .save)
+                    #if os(macOS)
+                    .modifier(TabBoundaryModifier(field: .save, focus: $focusedField))
+                    #else
                     .modifier(TabCycleModifier(store: store))
+                    #endif
 #if os(iOS)
                     .keyboardShortcut("s", modifiers: [.command])
 #endif

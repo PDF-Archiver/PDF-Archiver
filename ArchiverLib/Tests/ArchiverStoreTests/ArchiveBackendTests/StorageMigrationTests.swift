@@ -376,6 +376,17 @@ struct StorageMigrationTests {
     }
 
     @Test
+    func pickingTheCurrentFolderAgainIsRefusedAndNothingMoves() async throws {
+        let document = try put("2024-01-01--a__x.pdf", in: "2024", contents: "only copy")
+        let (manager, storage) = pathManager(current: .local(oldArchive))
+
+        await #expect(throws: StorageSwitchError.sameOrNestedLocation) { try await manager.setArchiveUrl(with: .local(oldArchive)) }
+
+        #expect(storage.wrappedValue == .local(oldArchive))
+        #expect(try String(contentsOf: document, encoding: .utf8) == "only copy")
+    }
+
+    @Test
     func anUnreachableCustomFolderIsNotReplacedByAnEmptyArchive() async throws {
         let missing = root.appending(component: "Unplugged")
         let (manager, storage) = pathManager(current: .local(missing))
