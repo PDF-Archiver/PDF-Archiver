@@ -89,11 +89,6 @@ actor PathManager: Log {
             throw StorageSwitchError.sourceUnreachable
         }
 
-        guard newArchiveUrl != oldArchiveUrl else {
-            log.errorAndAssert("Old and new archive url should be different", metadata: ["newArchiveUrl": "\(LogRedact.shape(newArchiveUrl))"])
-            return [:]
-        }
-
         try StorageMigration.ensureDistinct(old: oldArchiveUrl, new: newArchiveUrl)
 
         // The old archive stays active unless every document is verified at the new location.
