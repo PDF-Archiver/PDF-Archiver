@@ -457,8 +457,10 @@ extension PaywallView {
 
     private func loadProducts() async {
         loadFailed = false
+        let requestedIDs = PaywallPlan.allCases.map(\.productID)
+        Logger.inAppPurchase.notice("Loading paywall products", metadata: ["requestedProductIds": "\(requestedIDs)"])
         do {
-            let loaded = try await Product.products(for: PaywallPlan.allCases.map(\.productID))
+            let loaded = try await Product.products(for: requestedIDs)
             var products: [PaywallPlan: Product] = [:]
             var freeTrials: [PaywallPlan: FreeTrial] = [:]
             for plan in PaywallPlan.allCases {
@@ -474,9 +476,15 @@ extension PaywallView {
             self.products = products
             self.freeTrials = freeTrials
             loadFailed = products.count != PaywallPlan.allCases.count
+            let loadedIDs = loaded.map(\.id)
+            Logger.inAppPurchase.notice("Paywall products loaded", metadata: [
+                "loadedProductIds": "\(loadedIDs)",
+                "missingProductIds": "\(requestedIDs.filter { !loadedIDs.contains($0) })"
+            ])
             if loadFailed {
                 Logger.inAppPurchase.error("Paywall products missing", metadata: [
-                    "loadedProductIds": "\(loaded.map(\.id))"
+                    "loadedProductIds": "\(loadedIDs)",
+                    "missingProductIds": "\(requestedIDs.filter { !loadedIDs.contains($0) })"
                 ])
             }
         } catch is CancellationError {
@@ -497,24 +505,28 @@ extension PaywallView {
         isPurchasing = true
         defer { isPurchasing = false }
         errorMessage = nil
+        Logger.inAppPurchase.notice("Purchase started", metadata: ["productId": "\(product.id)"])
         do {
             switch try await purchase(product) {
             case .success(.verified(let transaction)):
                 await transaction.finish()
+                Logger.inAppPurchase.notice("Purchase succeeded", metadata:
+                    IAPLog.metadata(for: transaction, verified: true))
                 onPurchaseCompleted()
 
             case .success(.unverified(let transaction, let error)):
-                Logger.inAppPurchase.error("Transaction is unverified", metadata: [
-                    "transactionId": "\(transaction.id)",
-                    "productId": "\(transaction.productID)",
-                    "error": "\(LogRedact.describe(error))"
-                ])
+                var metadata = IAPLog.metadata(for: transaction, verified: false)
+                metadata["error"] = "\(LogRedact.describe(error))"
+                Logger.inAppPurchase.error("Purchase transaction is unverified", metadata: metadata)
 
-            case .userCancelled, .pending:
-                break
+            case .userCancelled:
+                Logger.inAppPurchase.notice("Purchase cancelled by user", metadata: ["productId": "\(product.id)"])
+
+            case .pending:
+                Logger.inAppPurchase.notice("Purchase pending approval", metadata: ["productId": "\(product.id)"])
 
             @unknown default:
-                break
+                Logger.inAppPurchase.warning("Purchase returned an unknown result", metadata: ["productId": "\(product.id)"])
             }
         } catch {
             Logger.inAppPurchase.error("Purchase failed", metadata: [
@@ -530,8 +542,10 @@ extension PaywallView {
         isRestoring = true
         defer { isRestoring = false }
         errorMessage = nil
+        Logger.inAppPurchase.notice("Restore started")
         do {
             try await AppStore.sync()
+            Logger.inAppPurchase.notice("Restore finished")
             onPurchaseCompleted()
         } catch {
             Logger.inAppPurchase.error("Restoring purchases failed", metadata: [
