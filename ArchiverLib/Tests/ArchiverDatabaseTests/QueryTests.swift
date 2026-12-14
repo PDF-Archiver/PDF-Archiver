@@ -270,6 +270,51 @@ struct RankedSearchTests {
         }
     }
 
+    static let adversarialInputs = [
+        "", " ", "  ", "\"", "\"\"", "\"\"\"", "--", "**", "*a", "a*", "^", "^a", "+", "NEAR(a b)", "NEAR", "a:b", ":",
+        "{a b}", "(", ")", "()", "a OR", "OR", "AND", "NOT", "%", "_", "\\", "'", "';DROP TABLE documents;--",
+        "a\nb", "\t", "\u{0}", "a\u{0}b", "\u{2}", "\u{3}", "📄", "📄📄", "👨‍👩‍👧", "e\u{301}", "ß", "İ", "Ⅻ", "١٢٣",
+        "\u{FFFF}", "\u{200B}", "\u{FEFF}", "中文", String(repeating: "a", count: 5_000), String(repeating: "\" ", count: 500),
+        "rechnung \"", "2024", "-2024", "re*chnung", "re\"chnung", "re-chnung", "re:chnung"
+    ]
+
+    @Test(arguments: adversarialInputs, [true, false])
+    func adversarialInputNeitherThrowsNorTraps(text: String, includesContent: Bool) async throws {
+        _ = try await Self.search(text: text, includesContent: includesContent)
+        _ = try await Self.search(text: text, tokens: [.text(text), .tag(text), .year(0)], includesContent: includesContent)
+    }
+
+    /// SQLite flattens a `MATCH` subquery under a left join into the join loop, which reruns the full
+    /// text search once per document: 19 s for "rech" over 5,000 documents instead of 10 ms.
+    @Test(arguments: ["rech", "rechnung strom"])
+    func theContentSearchRunsOncePerQueryNotOncePerDocument(text: String) async throws {
+        @Dependency(\.defaultDatabase) var database
+        let query = ArchiveSearchQuery(text: text, tokens: [], includesContent: true)
+        let plan = try await database.read { db in
+            try SQLQueryExpression(QueryFragment("EXPLAIN QUERY PLAN ") + Document.rankedSearch(query).query,
+                                   as: QueryPlanStep.self)
+                .fetchAll(db)
+        }
+
+        let perDocumentSearches = plan.filter { $0.detail.contains("VIRTUAL TABLE") && $0.detail.contains("LEFT-JOIN") }
+        #expect(perDocumentSearches.isEmpty, "\(plan.map(\.detail))")
+    }
+
+    @Test
+    func aNulCharacterStillFindsContent() async throws {
+        #expect(try await Self.search(text: "rech\u{0}nung").map(\.id).contains(-2))
+    }
+
+    @Test(arguments: adversarialInputs)
+    func adversarialTokensAndTagPrefixesDoNotThrow(text: String) async throws {
+        @Dependency(\.defaultDatabase) var database
+        try await database.read { db in
+            _ = try Document.list(tokens: [.text(text), .tag(text)]).fetchAll(db)
+            _ = try DocumentTag.counts(prefix: text, limit: 10).fetchAll(db)
+            _ = try DocumentTag.cooccurring(with: [text], limit: 10).fetchAll(db)
+        }
+    }
+
     @Test
     func theInboxNeverAppears() async throws {
         #expect(try await Self.search(text: "scan").isEmpty)
@@ -444,4 +489,13 @@ struct DocumentFeaturePrintQueryTests {
         #expect(row.encodedObservation == Data([1, 2, 3]))
         #expect(row.revision == 1)
     }
+}
+
+/// One row of `EXPLAIN QUERY PLAN`.
+@Selection
+private struct QueryPlanStep {
+    let id: Int
+    let parent: Int
+    let notused: Int
+    let detail: String
 }

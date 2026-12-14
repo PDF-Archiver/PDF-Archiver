@@ -41,6 +41,10 @@ struct AppFeature {
         /// Set while the scene is in the background on iOS, where the in-app loops stop.
         var areInAppLoopsPaused = false
 
+        /// The projection's share of the tab bar, held apart from it: a reconcile republishes the
+        /// projection on every commit, and each tab bar rebuild re-selects the active search tab in UIKit.
+        var tabBar = TabBarContent()
+
         var selectedTab = Tab.search
         var showScanButton: Bool {
             selectedTab == .search && archiveList.documentDetails == nil && !archiveList.isSearching
@@ -287,6 +291,11 @@ struct AppFeature {
                 if state.archiveList.searchSuggestedTokens != suggestedTokens {
                     state.archiveList.searchSuggestedTokens = suggestedTokens
                 }
+                // Mid-reconcile counts are interim; the tab bar takes the settled result once.
+                let tabBar = TabBarContent(projection)
+                if !projection.isReconciling, state.tabBar != tabBar {
+                    state.tabBar = tabBar
+                }
 
                 return .run { [yearCounts = projection.yearCounts, untaggedCount = projection.untaggedCount] _ in
                     await widgetStore.updateWidget(yearCounts, untaggedCount)
@@ -506,7 +515,7 @@ struct AppView: View {
             Tab(String(localized: "Inbox", bundle: #bundle), systemImage: "tray", value: AppFeature.State.Tab.inbox) {
                 untaggedDocumentList
             }
-            .badge(store.projection.untaggedCount)
+            .badge(store.tabBar.untaggedCount)
 
             Tab(String(localized: "Statistics", bundle: #bundle), systemImage: "chart.bar.xaxis", value: AppFeature.State.Tab.statistics) {
                 StatisticsView(store: store.scope(\.statistics, action: \.statistics))
@@ -519,7 +528,7 @@ struct AppView: View {
             #endif
 
             TabSection(String(localized: "Tags", bundle: #bundle)) {
-                ForEach(store.projection.topTags, id: \.self) { tag in
+                ForEach(store.tabBar.topTags, id: \.self) { tag in
                     Tab(tag, systemImage: "tag", value: AppFeature.State.Tab.sectionTags(tag)) {
                         archiveList(in: .sectionTags(tag))
                     }
@@ -529,7 +538,7 @@ struct AppView: View {
             .hidden(horizontalSizeClass == .compact)
 
             TabSection("\(String(localized: "Years", bundle: #bundle))") {
-                ForEach(store.projection.taggedYears, id: \.self) { year in
+                ForEach(store.tabBar.taggedYears, id: \.self) { year in
                     Tab("\(year, format: .number.grouping(.never))", systemImage: "calendar", value: AppFeature.State.Tab.sectionYears(year)) {
                         archiveList(in: .sectionYears(year))
                     }
@@ -596,9 +605,7 @@ struct AppView: View {
             NavigationStack {
                 ArchiveListView(store: store.scope(\.archiveList, action: \.archiveList))
                     .navigationTitle(Text("Archive", bundle: #bundle))
-                    .toolbar {
-                        loadingIndicator
-                    }
+                    .modifier(ReconcilingIndicator(store: store))
             }
         }
     }
@@ -607,9 +614,18 @@ struct AppView: View {
         NavigationStack {
             UntaggedDocumentListView(store: store.scope(\.untaggedDocumentList, action: \.untaggedDocumentList))
                 .navigationTitle(Text("Inbox", bundle: #bundle))
-                .toolbar {
-                    loadingIndicator
-                }
+                .modifier(ReconcilingIndicator(store: store))
+        }
+    }
+}
+
+/// Its own modifier so that only this toolbar observes the projection, not the whole `TabView`.
+private struct ReconcilingIndicator: ViewModifier {
+    let store: StoreOf<AppFeature>
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            loadingIndicator
         }
     }
 
