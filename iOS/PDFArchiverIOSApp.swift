@@ -40,6 +40,7 @@ struct PDFArchiverIOSApp: App {
         WindowGroup {
             RootView()
                 .withExchangeBanner()
+                .refreshesShortcutParameters()
         }
     }
 }

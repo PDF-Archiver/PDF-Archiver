@@ -38,10 +38,13 @@ struct PDFArchiverMacApp: App {
         WindowGroup {
             RootView()
                 .withExchangeBanner()
+                .refreshesShortcutParameters()
             #if DEBUG
                 .onAppear(perform: sizeWindowForScreenshot)
             #endif
         }
+        // Deep links and Spotlight taps go to the open window instead of opening another one.
+        .handlesExternalEvents(matching: ["*"])
         .commands {
             DocumentCommands()
         }
