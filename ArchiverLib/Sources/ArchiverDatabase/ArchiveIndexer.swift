@@ -28,6 +28,9 @@ public actor ArchiveIndexer {
     /// The deadline is re-evaluated on every pass, so without this the override would log once a
     /// second for as long as the flag stays up.
     private var didLogReconcileDeadline = false
+    /// The in-app loop and a background task share this indexer; two passes would parse the same
+    /// PDFs side by side and double the parse memory.
+    var isTextPassRunning = false
 
     /// Rows per write transaction. Small enough that the newest documents are on screen within a
     /// fraction of a second, large enough not to pay a transaction per document.

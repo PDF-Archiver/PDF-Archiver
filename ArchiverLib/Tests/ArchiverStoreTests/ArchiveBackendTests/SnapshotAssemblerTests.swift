@@ -57,6 +57,15 @@ struct SnapshotAssemblerTests {
         #expect(snapshots == [[1, 2], [1, 2, 3]])
     }
 
+    @Test
+    func theLastResultOfADuplicateIdWins() {
+        var assembler = SnapshotAssembler()
+
+        let snapshot = assembler.apply(.initialSnapshot([Self.item(id: 1, downloadStatus: 0), Self.item(id: 1, downloadStatus: 1)]))
+
+        #expect(snapshot == [Self.item(id: 1, downloadStatus: 1)])
+    }
+
     /// The ids of every Folder Snapshot the assembler sends for `events`, in order.
     private static func snapshots(from events: [SnapshotAssembler.Event]) -> [[Int]] {
         var assembler = SnapshotAssembler()

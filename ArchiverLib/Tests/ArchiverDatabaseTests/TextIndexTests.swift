@@ -119,6 +119,24 @@ struct TextIndexTests {
         #expect(try await Self.outcome(of: -1) == .indexed)
     }
 
+    /// The in-app loop and a background task share one indexer. Overlapping, both passes parsed the
+    /// same PDFs side by side, and the doubled parse memory ended the app in the background.
+    @Test
+    func overlappingTextPassesParseEachDocumentOnce() async throws {
+        for id in -20 ... -1 {
+            try await Self.seed(id: Document.ID(id), fixture: "text-layer")
+        }
+        let indexer = ArchiveIndexer()
+
+        async let first = indexer.indexPendingTexts(budget: 20)
+        async let second = indexer.indexPendingTexts(budget: 20)
+        let processed = await (first + second).map(\.id)
+
+        #expect(processed.count == 20)
+        #expect(Set(processed).count == processed.count)
+        #expect(try await Self.pendingCount() == 0)
+    }
+
     @Test
     func doesNotIndexMojibake() async throws {
         try await Self.seed(id: -1, fixture: "mojibake")

@@ -410,6 +410,79 @@ struct DocumentProcessorTests {
         #expect(cachedCount == DocumentProcessor.taggedFeaturePrintBackfillBudget)
     }
 
+    /// The in-app loop, the inbox pass and a background task share one processor. Overlapping, their
+    /// passes parsed PDFs side by side, and the doubled memory ended the app in the background.
+    @Test
+    func overlappingUntaggedPassesNeverRunSideBySide() async throws {
+        guard #available(iOS 26.0, macOS 26.0, *) else { return }
+        let tracker = ConcurrencyTracker()
+        // Hands out an entry, so the pass only ever reaches this load and never the model.
+        let cache = SuggestionCache(
+            load: { id in
+                await tracker.enter()
+                try? await Task.sleep(for: .milliseconds(100))
+                await tracker.leave()
+                return SuggestionCache.Entry(documentID: id, specification: "cached", tags: [])
+            },
+            save: { _ in },
+            clear: { },
+            count: { 0 }
+        )
+        let processor = DocumentProcessor(stagingFolder: stagingFolder, suggestionCache: cache)
+        let documents = (1...2).map { index in
+            Document(id: index, rootKey: "test", url: Bundle.billPDFUrl, date: Date(), specification: "doc\(index)", tags: [], isTagged: false, sizeInBytes: 10, downloadStatus: 1)
+        }
+
+        async let first = processor.processUntaggedDocuments(in: documents, config: config, ocr: false, aiContext: AIContext())
+        async let second = processor.processUntaggedDocuments(in: documents, config: config, ocr: false, aiContext: AIContext())
+        _ = await (first, second)
+
+        #expect(await tracker.maximum == 1)
+    }
+
+    /// A fresh scan's inbox pass must not be lost behind a long pass, and requests arriving meanwhile
+    /// share one follow-up pass instead of queueing one each.
+    @Test(.timeLimit(.minutes(1)))
+    func passesRequestedDuringARunningPassShareOneFollowUpPass() async throws {
+        guard #available(iOS 26.0, macOS 26.0, *) else { return }
+        let gate = LoadGate()
+        let processor = DocumentProcessor(stagingFolder: stagingFolder, suggestionCache: gate.cache)
+        let running = Task { await processor.processUntaggedDocuments(in: [Self.untagged(1)], config: config, ocr: false, aiContext: AIContext()) }
+        await gate.waitUntilLoading()
+
+        async let second = processor.processUntaggedDocuments(in: [Self.untagged(2)], config: config, ocr: false, aiContext: AIContext())
+        async let third = processor.processUntaggedDocuments(in: [Self.untagged(2)], config: config, ocr: false, aiContext: AIContext())
+        // Both requests have to be queued before the running pass may end.
+        try await Task.sleep(for: .milliseconds(100))
+        await gate.open()
+        _ = await (running.value, second, third)
+
+        #expect(await gate.loadedIDs == [1, 2])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledWaiterReturnsWithoutWaitingForTheRunningPass() async throws {
+        guard #available(iOS 26.0, macOS 26.0, *) else { return }
+        let gate = LoadGate()
+        let processor = DocumentProcessor(stagingFolder: stagingFolder, suggestionCache: gate.cache)
+        let running = Task { await processor.processUntaggedDocuments(in: [Self.untagged(1)], config: config, ocr: false, aiContext: AIContext()) }
+        await gate.waitUntilLoading()
+
+        let waiter = Task { await processor.processUntaggedDocuments(in: [Self.untagged(2)], config: config, ocr: false, aiContext: AIContext()) }
+        try await Task.sleep(for: .milliseconds(100))
+        waiter.cancel()
+
+        // Returns while the running pass is still held at the gate.
+        #expect(await waiter.value == UntaggedProcessingResult(ocrCount: 0, aiCacheCount: 0))
+        await gate.open()
+        _ = await running.value
+        #expect(await gate.loadedIDs == [1])
+    }
+
+    private static func untagged(_ id: Document.ID) -> Document {
+        Document(id: id, rootKey: "test", url: Bundle.billPDFUrl, date: Date(), specification: "doc\(id)", tags: [], isTagged: false, sizeInBytes: 10, downloadStatus: 1)
+    }
+
     @Test
     func noFeaturePrintIsCachedWithoutAiContext() async throws {
         let cache = FeaturePrintCache.inMemory()
@@ -454,4 +527,57 @@ struct DocumentProcessorTests {
 private actor CallRecorder {
     private(set) var wasCalled = false
     func record() { wasCalled = true }
+}
+
+/// The most callers that were ever inside a closure at the same time.
+private actor ConcurrencyTracker {
+    private var current = 0
+    private(set) var maximum = 0
+
+    func enter() {
+        current += 1
+        maximum = max(maximum, current)
+    }
+
+    func leave() { current -= 1 }
+}
+
+/// A suggestion cache whose loads wait until the test opens it, recording each document id loaded.
+/// It always hands out an entry, so a pass never reaches the model.
+private actor LoadGate {
+    private(set) var loadedIDs: [Document.ID] = []
+    private var isOpen = false
+    private var waitingLoads: [CheckedContinuation<Void, Never>] = []
+    private var loadingObservers: [CheckedContinuation<Void, Never>] = []
+
+    nonisolated var cache: SuggestionCache {
+        SuggestionCache(
+            load: { id in
+                await self.load(id)
+                return SuggestionCache.Entry(documentID: id, specification: "cached", tags: [])
+            },
+            save: { _ in },
+            clear: { },
+            count: { 0 }
+        )
+    }
+
+    func waitUntilLoading() async {
+        guard loadedIDs.isEmpty else { return }
+        await withCheckedContinuation { loadingObservers.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waitingLoads.forEach { $0.resume() }
+        waitingLoads = []
+    }
+
+    private func load(_ id: Document.ID) async {
+        loadedIDs.append(id)
+        loadingObservers.forEach { $0.resume() }
+        loadingObservers = []
+        guard !isOpen else { return }
+        await withCheckedContinuation { waitingLoads.append($0) }
+    }
 }

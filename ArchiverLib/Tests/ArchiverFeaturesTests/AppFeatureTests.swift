@@ -291,6 +291,52 @@ struct AppFeatureTests {
         }
     }
 
+    /// iOS grants a backgrounded app far less memory, and the loops' PDF parsing next to a background
+    /// task's own pass is what ended the app there. macOS has no background tasks; its loops keep going.
+    @Test(.timeLimit(.minutes(1)))
+    func theInAppLoopsStopInTheBackgroundAndRestartWhenActive() async throws {
+        let (loopEvents, loopEventsContinuation) = AsyncStream<String>.makeStream()
+        var events = loopEvents.makeAsyncIterator()
+        let store = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.documentProcessor.processStagedFiles = { }
+            $0.documentProcessor.processUntaggedDocuments = { _ in UntaggedProcessingResult(ocrCount: 0, aiCacheCount: 0) }
+            $0.indexScheduler.schedule = { }
+            $0.indexScheduler.indexWhileAppIsOpen = {
+                loopEventsContinuation.yield("started")
+                try? await Task.sleep(for: .seconds(3600))
+                loopEventsContinuation.yield("stopped")
+            }
+            $0.widgetStore.updateWidget = { _, _ in }
+            $0.archiveStore.reloadDocuments = { }
+            $0.premium.currentStatus = { .active }
+            $0.premium.transactionUpdates = { AsyncStream { $0.finish() } }
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        let task = await store.send(.onLongBackgroundTask)
+        #expect(await events.next() == "started")
+
+        await store.send(.onScenePhaseChanged(old: .active, new: .background))
+        #if os(iOS)
+        #expect(await events.next() == "stopped")
+
+        await store.send(.onScenePhaseChanged(old: .background, new: .active))
+        #expect(await events.next() == "started")
+
+        await store.send(.onScenePhaseChanged(old: .active, new: .background))
+        #expect(await events.next() == "stopped")
+        await task.cancel()
+        #else
+        await store.send(.onScenePhaseChanged(old: .background, new: .active))
+
+        // The first event after the launch: the loop outlived the background.
+        await task.cancel()
+        #expect(await events.next() == "stopped")
+        #endif
+    }
+
     // MARK: - Premium Status Tests
 
     @Test

@@ -25,6 +25,14 @@ extension ArchiveIndexer {
     /// target's job, see ADR-003 - knows what it can evict again.
     @discardableResult
     public func indexPendingTexts(budget: Int) async -> [Document] {
+        // Claimed before the first suspension: the actor is reentrant at every `await` below.
+        guard !isTextPassRunning else {
+            Logger.archiveIndexer.debug("[textindex] Skipped, another pass is running")
+            return []
+        }
+        isTextPassRunning = true
+        defer { isTextPassRunning = false }
+
         // Returns before any bookkeeping, so the next scheduled run repeats the attempt.
         guard await mayStartTextPass() else { return [] }
 

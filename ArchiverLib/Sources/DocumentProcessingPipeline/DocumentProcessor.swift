@@ -57,6 +57,11 @@ public actor DocumentProcessor {
     /// passes (documentsChanged restart, background task) from opening or
     /// writing the same document concurrently.
     private var untaggedInFlight = Set<URL>()
+    /// The in-app loop, the inbox pass and a background task share this processor; side by side
+    /// their passes parse PDFs at once and add up their memory. So one pass runs at a time, and
+    /// every request arriving meanwhile joins the single `queuedUntaggedPass` that follows it.
+    private var runningUntaggedPass: UntaggedPass?
+    private var queuedUntaggedPass: UntaggedPass?
     private var eventContinuations: [UUID: AsyncStream<ProcessingEvent>.Continuation] = [:]
     /// Lazily created `ContentExtractorStore`. Type-erased because Swift does
     /// not allow stored properties of an `@available(iOS 26, macOS 26)` type
@@ -166,9 +171,12 @@ public actor DocumentProcessor {
     /// image-only PDFs (in place, dedup via the `Creator` marker) and — when
     /// `ai` is set — pre-compute AI suggestion cache entries.
     ///
-    /// Runs in the caller's task so cancellation (e.g. an expiring background
-    /// task) propagates into the per-page OCR checks. It does not enter the
-    /// import queue: the pass and the import queue never touch the same file.
+    /// One pass runs at a time. A call during a running pass waits for it and then runs, together
+    /// with every other call that arrived meanwhile: their documents are merged, the newest
+    /// settings win, and all of them get that pass's result. A cancelled caller returns at once
+    /// with an empty result; a pass whose callers all left is cancelled, which propagates into
+    /// the per-page OCR checks. It does not enter the import queue: the pass and the import queue
+    /// never touch the same file.
     ///
     /// - Parameters:
     ///   - documents: ALL documents of the archive. The pass filters
@@ -180,6 +188,69 @@ public actor DocumentProcessor {
     ///   - aiContext: Set to pre-compute AI suggestion cache entries.
     @discardableResult
     public func processUntaggedDocuments(in documents: [Document], config: ProcessingConfig, ocr: Bool, aiContext: AIContext?) async -> UntaggedProcessingResult {
+        guard !Task.isCancelled else { return .empty }
+        let request = UntaggedRequest(documents: documents, config: config, ocr: ocr, aiContext: aiContext)
+        let pass: UntaggedPass
+        if runningUntaggedPass == nil {
+            pass = UntaggedPass(request: request)
+            start(pass)
+        } else if let queued = queuedUntaggedPass {
+            queued.request.merge(request)
+            pass = queued
+        } else {
+            Logger.documentProcessor.notice("Untagged pass queued behind the running one")
+            pass = UntaggedPass(request: request)
+            queuedUntaggedPass = pass
+        }
+
+        let passID = pass.id
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            // Registered unconditionally: a cancellation from here on reaches `leaveUntaggedPass`
+            // only after this continuation is in place, since the actor runs it once we suspend.
+            await withCheckedContinuation { continuation in
+                pass.waiters[waiterID] = continuation
+            }
+        } onCancel: {
+            Task { await self.leaveUntaggedPass(passID, waiterID: waiterID) }
+        }
+    }
+
+    private func start(_ pass: UntaggedPass) {
+        runningUntaggedPass = pass
+        pass.task = Task {
+            let result = await runUntaggedPass(pass.request)
+            finish(pass, with: result)
+        }
+    }
+
+    private func finish(_ pass: UntaggedPass, with result: UntaggedProcessingResult) {
+        pass.waiters.values.forEach { $0.resume(returning: result) }
+        pass.waiters = [:]
+        runningUntaggedPass = nil
+        if let next = queuedUntaggedPass {
+            queuedUntaggedPass = nil
+            start(next)
+        }
+    }
+
+    private func leaveUntaggedPass(_ passID: UUID, waiterID: UUID) {
+        let pass = [runningUntaggedPass, queuedUntaggedPass].compactMap(\.self).first { $0.id == passID }
+        guard let pass, let continuation = pass.waiters.removeValue(forKey: waiterID) else { return }
+        continuation.resume(returning: .empty)
+        guard pass.waiters.isEmpty else { return }
+        if pass === queuedUntaggedPass {
+            queuedUntaggedPass = nil
+        } else {
+            pass.task?.cancel()
+        }
+    }
+
+    private func runUntaggedPass(_ request: UntaggedRequest) async -> UntaggedProcessingResult {
+        let documents = request.documents
+        let config = request.config
+        let ocr = request.ocr
+        let aiContext = request.aiContext
         let untaggedDocuments = documents.filter { !$0.isTagged && $0.downloadStatus >= 1 }
 
         var ocrCount = 0
@@ -639,5 +710,42 @@ public actor DocumentProcessor {
         case copyVerificationFailed
 
         var logDescription: String { "\(self)" }
+    }
+}
+
+// MARK: - Untagged pass queue
+
+extension UntaggedProcessingResult {
+    static let empty = UntaggedProcessingResult(ocrCount: 0, aiCacheCount: 0)
+}
+
+/// What one untagged pass works on.
+private struct UntaggedRequest {
+    var documents: [Document]
+    var config: ProcessingConfig
+    var ocr: Bool
+    var aiContext: AIContext?
+
+    /// Keeps every document either request named, in their first order, with the newer copy of
+    /// each; the settings are the newer request's, since they were read last.
+    mutating func merge(_ newer: Self) {
+        let newerByID = Dictionary(newer.documents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let knownIDs = Set(documents.map(\.id))
+        documents = documents.map { newerByID[$0.id] ?? $0 } + newer.documents.filter { !knownIDs.contains($0.id) }
+        config = newer.config
+        ocr = newer.ocr
+        aiContext = newer.aiContext
+    }
+}
+
+/// One pass and the callers waiting for its result. Only ever touched on `DocumentProcessor`.
+private final class UntaggedPass {
+    let id = UUID()
+    var request: UntaggedRequest
+    var waiters: [UUID: CheckedContinuation<UntaggedProcessingResult, Never>] = [:]
+    var task: Task<Void, Never>?
+
+    init(request: UntaggedRequest) {
+        self.request = request
     }
 }

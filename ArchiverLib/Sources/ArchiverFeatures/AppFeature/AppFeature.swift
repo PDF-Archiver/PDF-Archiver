@@ -38,6 +38,8 @@ struct AppFeature {
         @Shared(.premiumStatus) var premiumStatus: PremiumStatus = .loading
 
         var scenePhase: ScenePhase?
+        /// Set while the scene is in the background on iOS, where the in-app loops stop.
+        var areInAppLoopsPaused = false
 
         var selectedTab = Tab.search
         var showScanButton: Bool {
@@ -102,7 +104,16 @@ struct AppFeature {
     @Dependency(\.premium) var premium
 
     private enum CancelID {
+        case indexWhileAppIsOpen
         case untaggedProcessing
+    }
+
+    /// Restarted, not duplicated: a second start cancels the loops already running.
+    private func indexWhileAppIsOpen() -> Effect<Action> {
+        .run(priority: .background) { _ in
+            await indexScheduler.indexWhileAppIsOpen()
+        }
+        .cancellable(id: CancelID.indexWhileAppIsOpen, cancelInFlight: true)
     }
 
     var body: some ReducerOf<Self> {
@@ -306,15 +317,25 @@ struct AppFeature {
                             await send(.premiumStatusChanged(premium.currentStatus()))
                         }
                     },
-                    .run(priority: .background) { _ in
-                        // Its own effect: the scheduling above returns at once, while this one runs
-                        // for as long as the app is open.
-                        await indexScheduler.indexWhileAppIsOpen()
-                    }
+                    // Its own effect: the scheduling above returns at once, while this one runs
+                    // for as long as the app is open.
+                    indexWhileAppIsOpen()
                 )
 
             case .onScenePhaseChanged(old: let old, new: let new):
-                guard old != new, new == .active else { return .none }
+                guard old != new else { return .none }
+                #if os(iOS)
+                // A backgrounded app gets far less memory, and the loops' PDF parsing next to a
+                // background task's own pass ended it there. macOS has no background tasks.
+                if new == .background {
+                    state.areInAppLoopsPaused = true
+                    return .cancel(id: CancelID.indexWhileAppIsOpen)
+                }
+                #endif
+                guard new == .active else { return .none }
+                // Only after the background: a restart on every `inactive` hop would drop the batch in flight.
+                let loopsEffect = state.areInAppLoopsPaused ? indexWhileAppIsOpen() : .none
+                state.areInAppLoopsPaused = false
 
                 // A subscription that expired in the background produces no transaction, so this
                 // is the only place that notices it - independent of the document reload below.
@@ -325,9 +346,10 @@ struct AppFeature {
                 // there might be situations where a user has made some document modifications while the app is in background
                 // we prevent an inconsistency by triggering a document reload when the app enters forground
                 // since this will already be done initially, we don't want to do it while the app is loading
-                guard !state.projection.isReconciling else { return premiumEffect }
+                guard !state.projection.isReconciling else { return .merge(loopsEffect, premiumEffect) }
 
                 return .merge(
+                    loopsEffect,
                     premiumEffect,
                     .run { _ in
                         await withTaskGroup(of: Void.self) { group in
