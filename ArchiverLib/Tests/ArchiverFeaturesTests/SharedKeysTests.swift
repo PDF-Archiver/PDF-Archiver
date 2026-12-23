@@ -51,4 +51,20 @@ struct SharedKeysTests {
             #expect(documentTagsNotRequired == false)
         }
     }
+
+    @Test("The free document counter is written to app storage under a stable key")
+    func theFreeDocumentCounterIsPersisted() {
+        let store = UserDefaults.inMemory
+
+        withDependencies {
+            $0.defaultAppStorage = store
+        } operation: {
+            @Shared(.freeDocumentsFiled) var freeDocumentsFiled
+            #expect(freeDocumentsFiled == 0)
+            $freeDocumentsFiled.withLock { $0 = 2 }
+        }
+
+        // Renaming the key or keeping it in memory would hand every user three more free documents.
+        #expect(store.integer(forKey: "shared-free-documents-filed") == 2)
+    }
 }

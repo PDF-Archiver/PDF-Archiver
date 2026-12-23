@@ -36,6 +36,7 @@ struct AppFeature {
         @SharedReader(.distinctFetch(FetchAllRequest(Document.inbox.select { $0 }))) var inbox: [Document]
         @Shared(.tutorialShown) var tutorialShown: Bool
         @Shared(.premiumStatus) var premiumStatus: PremiumStatus = .loading
+        @Shared(.freeDocumentsFiled) var freeDocumentsFiled: Int
 
         var scenePhase: ScenePhase?
         /// Set while the scene is in the background on iOS, where the in-app loops stop.
@@ -89,6 +90,7 @@ struct AppFeature {
         case binding(BindingAction<State>)
         case archiveList(ArchiveList.Action)
         case crashReportOffer(CrashReportOffer.Action)
+        case freeDocumentSaveFailed
         case inboxChanged([Document])
         case onLongBackgroundTask
         case onScenePhaseChanged(old: ScenePhase, new: ScenePhase)
@@ -163,17 +165,38 @@ struct AppFeature {
                     .untaggedDocumentList(.documentDetails(.presented(.showDocumentInformationForm(.delegate(let delegateAction))))):
                 switch delegateAction {
                 case .saveDocument(let document, let shouldUpdatePdfMetadata):
+                    // Only filing an Inbox document uses up a free one: an archived document stays editable.
+                    let usesFreeDocument = state.premiumStatus == .inactive && !document.isTagged
+                    if usesFreeDocument, FreeTier.remainingDocuments(filed: state.freeDocumentsFiled) == 0 {
+                        // Nothing is saved without a free document: the Inbox shows the paywall instead.
+                        // The archive list keeps its document: a stack popped during a tab switch goes blank.
+                        closeInboxDetails(&state)
+                        state.selectedTab = .inbox
+                        return .none
+                    }
+
                     state.archiveList.documentDetails = nil
                     state.archiveList.$selectedDocumentId.withLock { $0 = nil }
 
-                    if case .untaggedDocumentList = action {
+                    if usesFreeDocument {
+                        // Counted before the effect starts: a second save cannot use the same free document.
+                        state.$freeDocumentsFiled.withLock { $0 += 1 }
+                    }
+
+                    if usesFreeDocument, FreeTier.remainingDocuments(filed: state.freeDocumentsFiled) == 0 {
+                        // The last free document: the paywall takes over the Inbox, a document would cover it.
+                        closeInboxDetails(&state)
+                    } else if case .untaggedDocumentList = action {
                         selectInboxDocument(after: document, &state)
                     }
 
-                    return .run { _ in
+                    return .run { send in
                         do {
                             try await archiveStore.saveDocument(document, shouldUpdatePdfMetadata)
                         } catch {
+                            if usesFreeDocument {
+                                await send(.freeDocumentSaveFailed)
+                            }
                             await Self.report(error, for: document.url, archiveStore: archiveStore)
                             Logger.app.error("Failed to save document", metadata: [
                                 "documentId": "\(document.id)",
@@ -189,6 +212,10 @@ struct AppFeature {
             case .binding(\.selectedTab):
                 // deselect the last document because the user could not selected e.g. the inspector when switching tabs
                 state.archiveList.$selectedDocumentId.withLock { $0 = nil }
+                if state.selectedTab != .inbox {
+                    // A requested paywall ends with the visit: on return the Inbox would look locked.
+                    state.untaggedDocumentList.isPaywallRequested = false
+                }
 
                 // The list reloads its rows only through its own action; a token written into its
                 // state from here would show over the previous tab's rows.
@@ -221,6 +248,11 @@ struct AppFeature {
                 return .none
 
             case .crashReportOffer:
+                return .none
+
+            case .freeDocumentSaveFailed:
+                // Counted before the save ran, so a save that threw gives the free document back.
+                state.$freeDocumentsFiled.withLock { $0 = max(0, $0 - 1) }
                 return .none
 
             case .inboxChanged(let inbox):
@@ -382,7 +414,11 @@ struct AppFeature {
             case .untaggedDocumentList(.delegate(let delegateAction)):
                 switch delegateAction {
                 case .onCancelIapButtonTapped:
-                    state.selectedTab = .search
+                    state.untaggedDocumentList.isPaywallRequested = false
+                    // Still shown means the limit is reached: the Inbox has nothing else to show.
+                    if state.untaggedDocumentList.isPaywallShown {
+                        state.selectedTab = .search
+                    }
                     return .none
 
                 case .onIapPurchaseCompleted:
@@ -398,12 +434,23 @@ struct AppFeature {
 
             case .premiumStatusChanged(let status):
                 state.$premiumStatus.withLock { $0 = status }
+                if status != .inactive {
+                    state.untaggedDocumentList.isPaywallRequested = false
+                }
+                // Only with an open Inbox document: the selection is shared with the archive list.
+                if state.untaggedDocumentList.documentDetails != nil,
+                   FreeTier.isLimitReached(premiumStatus: status, filed: state.freeDocumentsFiled) {
+                    closeInboxDetails(&state)
+                }
                 return .none
 
             case .settings(.premiumSection(.delegate(let delegateAction))):
                 switch delegateAction {
                 case .switchToInboxTab:
+                    // Sent by "Activate premium" only: with free documents left the Inbox would show its list.
                     state.selectedTab = .inbox
+                    state.untaggedDocumentList.isPaywallRequested = true
+                    closeInboxDetails(&state)
                     return .none
                 }
 
@@ -461,6 +508,12 @@ struct AppFeature {
         // always show the inspector when the document is not tagged
         state.untaggedDocumentList.documentDetails?.showInspector = true
         state.untaggedDocumentList.$selectedDocumentId.withLock { $0 = nextDocument?.id }
+    }
+
+    /// The details are a destination of the Inbox view, so an open document would cover the paywall.
+    private func closeInboxDetails(_ state: inout State) {
+        state.untaggedDocumentList.documentDetails = nil
+        state.untaggedDocumentList.$selectedDocumentId.withLock { $0 = nil }
     }
 
     /// The item below `id`, or the one above it when `id` was the last - `nil` once nothing is left.

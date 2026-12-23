@@ -123,6 +123,57 @@ struct UntaggedDocumentListTests {
         #expect(state.premiumStatus == .loading)
     }
 
+    // MARK: - Free Tier Tests
+
+    @Test
+    func theInboxNoteRequestsThePaywall() async throws {
+        let store = TestStore(initialState: UntaggedDocumentList.State()) {
+            UntaggedDocumentList()
+        }
+
+        await store.send(.onActivatePremiumButtonTapped) {
+            $0.isPaywallRequested = true
+        }
+    }
+
+    @Test(arguments: [(0, false), (FreeTier.documentLimit - 1, false), (FreeTier.documentLimit, true)])
+    func thePaywallShowsAtTheLimit(filed: Int, isShown: Bool) {
+        let state = UntaggedDocumentList.State()
+        state.$premiumStatus.withLock { $0 = .inactive }
+        state.$freeDocumentsFiled.withLock { $0 = filed }
+
+        #expect(state.isPaywallShown == isShown)
+    }
+
+    @Test
+    func aRequestShowsThePaywallWhileFreeDocumentsAreLeft() {
+        var state = UntaggedDocumentList.State()
+        state.$premiumStatus.withLock { $0 = .inactive }
+        state.isPaywallRequested = true
+
+        #expect(state.isPaywallShown)
+    }
+
+    @Test(arguments: [(0, FreeTier.documentLimit), (FreeTier.documentLimit - 1, 1), (FreeTier.documentLimit, 0)])
+    func theNoteCountsTheFreeDocumentsThatAreLeft(filed: Int, remaining: Int) {
+        let state = UntaggedDocumentList.State()
+        state.$premiumStatus.withLock { $0 = .inactive }
+        state.$freeDocumentsFiled.withLock { $0 = filed }
+
+        #expect(state.freeDocumentsRemaining == remaining)
+    }
+
+    @Test(arguments: [PremiumStatus.loading, .active])
+    func nothingIsLockedWithPremiumOrWhileTheStatusLoads(premiumStatus: PremiumStatus) {
+        var state = UntaggedDocumentList.State()
+        state.$premiumStatus.withLock { $0 = premiumStatus }
+        state.$freeDocumentsFiled.withLock { $0 = FreeTier.documentLimit }
+        state.isPaywallRequested = true
+
+        #expect(!state.isPaywallShown)
+        #expect(state.freeDocumentsRemaining == nil)
+    }
+
     // MARK: - Document Details Tests
 
     @Test

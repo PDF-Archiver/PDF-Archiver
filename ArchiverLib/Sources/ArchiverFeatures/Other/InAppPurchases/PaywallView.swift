@@ -4,6 +4,7 @@
 //
 
 import ArchiverModels
+import ComposableArchitecture
 import Logging
 import Shared
 import StoreKit
@@ -20,6 +21,7 @@ struct PaywallView: View {
     #if !os(macOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #endif
+    @SharedReader(.freeDocumentsFiled) private var freeDocumentsFiled: Int
 
     @State private var products: [PaywallPlan: Product] = [:]
     @State private var freeTrials: [PaywallPlan: FreeTrial] = [:]
@@ -97,7 +99,7 @@ struct PaywallView: View {
                 Text("Unlock PDF Archiver Premium", bundle: #bundle)
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text("No subscription or lifetime purchase found on this Apple Account.", bundle: #bundle)
+                Text(heroSubtitle)
                     #if !os(macOS)
                     .font(.subheadline)
                     #endif
@@ -116,16 +118,13 @@ struct PaywallView: View {
 
     private var features: some View {
         Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 8) {
+            // Only what premium adds: a line about something that is free without it must not return.
             GridRow {
-                feature(String(localized: "Scan documents", bundle: #bundle))
+                feature(String(localized: "Unlimited documents", bundle: #bundle))
                 feature(String(localized: "Search inside PDFs", bundle: #bundle))
             }
             GridRow {
-                feature(String(localized: "Tag & rename PDFs", bundle: #bundle))
                 feature(String(localized: "No ads", bundle: #bundle))
-            }
-            GridRow {
-                feature(String(localized: "iCloud sync, open source", bundle: #bundle))
                 feature(String(localized: "Supports a one-person team", bundle: #bundle))
             }
         }
@@ -396,6 +395,14 @@ struct PaywallView: View {
 extension PaywallView {
     // MARK: - Copy
 
+    /// The paywall is only shown without premium, so the counter alone tells why it is open.
+    private var heroSubtitle: String {
+        guard FreeTier.remainingDocuments(filed: freeDocumentsFiled) == 0 else {
+            return String(localized: "No subscription or lifetime purchase found on this Apple Account.", bundle: #bundle)
+        }
+        return String(localized: "You have used your \(FreeTier.documentLimit) free documents.", bundle: #bundle)
+    }
+
     private func name(of plan: PaywallPlan) -> String {
         switch plan {
         case .lifetime: return String(localized: "Lifetime", bundle: #bundle)
@@ -617,4 +624,10 @@ private extension FreeTrial {
     .preferredColorScheme(.dark)
 }
 #endif
+
+#Preview("Paywall, free documents used up") {
+    @Shared(.freeDocumentsFiled) var freeDocumentsFiled: Int
+    PaywallView(onCancel: {}, onPurchaseCompleted: {})
+        .onAppear { $freeDocumentsFiled.withLock { $0 = FreeTier.documentLimit } }
+}
 #endif

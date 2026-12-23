@@ -21,6 +21,7 @@ enum AppStateLog {
         @Dependency(\.defaultDatabase) var database
         @Dependency(\.archiveIndexer) var archiveIndexer
         @Shared(.premiumStatus) var premiumStatus: PremiumStatus = .loading
+        @Shared(.freeDocumentsFiled) var freeDocumentsFiled: Int
         @Shared(.appleIntelligenceEnabled) var appleIntelligenceEnabled: Bool
         @Shared(.downloadAllForSearch) var downloadAllForSearch: Bool
         @Shared(.ocrEnabled) var ocrEnabled: Bool
@@ -44,6 +45,7 @@ enum AppStateLog {
             "notDownloadedCount": "\(counts?.notDownloaded ?? -1)",
             "pendingTextCount": "\(await archiveIndexer.pendingTextCount())",
             "premiumStatus": "\(premiumStatus.rawValue)",
+            "freeDocumentsFiled": "\(freeDocumentsFiled)",
             "downloadAllForSearch": "\(downloadAllForSearch)",
             "appleIntelligenceEnabled": "\(appleIntelligenceEnabled)",
             "ocrEnabled": "\(ocrEnabled)"
