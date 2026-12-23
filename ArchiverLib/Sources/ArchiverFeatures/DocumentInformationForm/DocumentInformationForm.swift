@@ -564,6 +564,7 @@ struct DocumentInformationFormView: View {
         Section {
             TipView(tips.currentTip as? TaggingTips.Tags)
                 .tipImageSize(TaggingTips.size)
+                .focusable(false)
             VStack(alignment: .leading, spacing: 16) {
                 if store.document.tags.isEmpty {
                     Text("No tags selected", bundle: #bundle)

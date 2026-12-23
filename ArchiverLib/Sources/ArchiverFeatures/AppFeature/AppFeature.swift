@@ -646,7 +646,9 @@ struct AppView: View {
     #if os(iOS)
     private var iOSArchiveTabContent: some View {
         archiveList(in: .search)
-            .modifier(ScanButtonModifier(showButton: store.showScanButton, currentTip: store.tutorialShown ? tips.currentTip : nil))
+            // No tip here yet: its popover and the scan sheet are presented from the same view,
+            // and whether the sheet still opens under a visible popover is unchecked on a device.
+            .modifier(ScanButtonModifier(showButton: store.showScanButton, currentTip: nil))
     }
     #endif
 

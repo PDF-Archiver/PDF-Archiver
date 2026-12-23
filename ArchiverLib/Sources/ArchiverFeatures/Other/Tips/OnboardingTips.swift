@@ -63,7 +63,6 @@ public struct AfterFirstImportTip: Tip {
     }
 
     public var rules: [Rule] {
-        // Tip will only display when the landmarksAppDidOpen event has been donated 3 or more times in the last week.
         #Rule(Self.documentImported) {
             $0.donations.count >= 1
         }

@@ -145,6 +145,11 @@ struct ScanButtonModifier: ViewModifier {
 
                 dropHandler.abortImport()
             }
+            .onChange(of: dropHandler.isImporting) { _, isImporting in
+                // A used tip is done: its popover would return each time the import button does.
+                guard isImporting else { return }
+                (currentTip as? ScanShareTip)?.invalidate(reason: .actionPerformed)
+            }
             .onOpenURL { url in
                 switch url {
                 case DeepLink.scan.url:
