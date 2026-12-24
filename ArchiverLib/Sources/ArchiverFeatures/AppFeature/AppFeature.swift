@@ -169,7 +169,7 @@ struct AppFeature {
                     let usesFreeDocument = state.premiumStatus == .inactive && !document.isTagged
                     if usesFreeDocument, FreeTier.remainingDocuments(filed: state.freeDocumentsFiled) == 0 {
                         // Nothing is saved without a free document: the Inbox shows the paywall instead.
-                        // The archive list keeps its document: a stack popped during a tab switch goes blank.
+                        // The archive list keeps its document: a stack popped while its tab leaves the screen goes blank.
                         closeInboxDetails(&state)
                         state.selectedTab = .inbox
                         return .none

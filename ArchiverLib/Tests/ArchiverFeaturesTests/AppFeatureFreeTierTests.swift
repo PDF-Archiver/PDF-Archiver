@@ -65,6 +65,22 @@ struct AppFeatureFreeTierTests {
         #expect(store.state.untaggedDocumentList.documentDetails?.document.id == newerScan.id)
     }
 
+    /// The count depends on `isTagged` of the document the form hands over, so the form itself files here.
+    @Test
+    func savingInTheInboxFormUsesAFreeDocument() async throws {
+        var state = try await Self.stateWithOpenInboxDocument(premiumStatus: .inactive, filed: 0)
+        state.untaggedDocumentList.documentDetails?.documentInformationForm.document.tags = ["tag"]
+        let saved = LockIsolated<[Int]>([])
+        let store = Self.savingStore(state, saved: saved)
+
+        await store.send(.untaggedDocumentList(.documentDetails(.presented(.showDocumentInformationForm(.onSaveButtonTapped)))))
+        await store.receive(\.untaggedDocumentList.documentDetails.presented.showDocumentInformationForm.delegate)
+        await store.finish()
+
+        #expect(store.state.freeDocumentsFiled == 1)
+        #expect(saved.value == [newerScan.id])
+    }
+
     @Test(arguments: [PremiumStatus.loading, .active])
     func aUserWhoseStatusIsNotInactiveIsNeitherCountedNorBlocked(premiumStatus: PremiumStatus) async throws {
         let state = try await Self.stateWithOpenInboxDocument(premiumStatus: premiumStatus, filed: FreeTier.documentLimit)
