@@ -168,6 +168,26 @@ struct AppFeatureFreeTierTests {
         #expect(store.state.selectedTab == .inbox)
     }
 
+    /// The selection is one value for both lists, so closing the Inbox would deselect the archive list's row.
+    @Test
+    func aBlockedSaveFromTheArchiveListKeepsItsSelection() async throws {
+        var state = Self.state(premiumStatus: .inactive, filed: FreeTier.documentLimit)
+        state.selectedTab = .search
+        state.archiveList.documentDetails = .init(document: olderScan)
+        state.archiveList.$selectedDocumentId.withLock { $0 = olderScan.id }
+        let saved = LockIsolated<[Int]>([])
+        let store = Self.savingStore(state, saved: saved)
+
+        await store.send(Self.saveFromArchiveList(olderScan))
+        await store.finish()
+
+        #expect(saved.value.isEmpty)
+        #expect(store.state.freeDocumentsFiled == FreeTier.documentLimit)
+        #expect(store.state.archiveList.documentDetails?.document.id == olderScan.id)
+        #expect(store.state.archiveList.selectedDocumentId == olderScan.id)
+        #expect(store.state.selectedTab == .inbox)
+    }
+
     // MARK: - Failed Saves
 
     @Test
