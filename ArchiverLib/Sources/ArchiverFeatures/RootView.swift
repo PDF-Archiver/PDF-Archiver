@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import SwiftUI
+import TipKit
 
 public struct RootView: View {
     @MainActor
@@ -9,6 +10,11 @@ public struct RootView: View {
             return Store(initialState: screenshotCase.initialState) { AppFeature() }
         }
         #endif
+        // Below the screenshot return on purpose: TipKit shows no tip until it is configured,
+        // so the App Store screenshots and the UI tests stay free of tips.
+        withErrorReporting {
+            try Tips.configure()
+        }
         return Store(initialState: AppFeature.State()) {
             AppFeature()
             #if DEBUG

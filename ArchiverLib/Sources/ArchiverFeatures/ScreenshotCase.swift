@@ -104,8 +104,13 @@ public enum ScreenshotCase: String, CaseIterable, Sendable {
         case .document:
             state.archiveList.searchText = Self.receiptSearchTerm
 
-        case .tagging, .trial, .inbox:
+        case .tagging, .inbox:
             state.selectedTab = .inbox
+
+        case .trial:
+            state.selectedTab = .inbox
+            // A fresh store has free documents left, so the paywall only shows on request.
+            state.untaggedDocumentList.isPaywallRequested = true
 
         case .statistics:
             state.selectedTab = .statistics

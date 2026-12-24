@@ -24,6 +24,7 @@ enum Names: String {
     case highlightDetectedDateEnabled = "highlight-detected-date-enabled"
     case downloadAllForSearch = "download-all-for-search"
     case settingsPane = "settings-pane"
+    case freeDocumentsFiled = "free-documents-filed"
 
     var id: String { "shared-\(rawValue)" }
 }
@@ -135,6 +136,13 @@ public extension SharedKey where Self == AppStorageKey<Bool>.Default {
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
   static var downloadAllForSearch: Self {
       return Self[.appStorage(Names.downloadAllForSearch.id), default: true]
+  }
+}
+
+/// How many Inbox documents this device has filed without premium, see `FreeTier`
+public extension SharedKey where Self == AppStorageKey<Int>.Default {
+  static var freeDocumentsFiled: Self {
+      return Self[.appStorage(Names.freeDocumentsFiled.id), default: 0]
   }
 }
 

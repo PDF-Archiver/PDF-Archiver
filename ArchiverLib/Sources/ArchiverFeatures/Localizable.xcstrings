@@ -74,6 +74,16 @@
         }
       }
     },
+    "%lld of %lld free documents left" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch %1$lld von %2$lld Gratis-Dokumenten"
+          }
+        }
+      }
+    },
     "(Default)" : {
       "localizations" : {
         "de" : {
@@ -1181,13 +1191,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "## 1. Datenschutz auf einen Blick\n### Allgemeine Hinweise\n\nDie folgenden Hinweise geben einen einfachen Überblick darüber, was mit Ihren personenbezogenen Daten passiert, wenn Sie unsere Website besuchen. Personenbezogene Daten sind alle Daten, mit denen Sie persönlich identifiziert werden können. Ausführliche Informationen zum Thema Datenschutz entnehmen Sie unserer unter diesem Text aufgeführten Datenschutzerklärung.\n\n## 2. Allgemeine Hinweise und Pflichtinformationen\n### Datenschutz\n\nDie Betreiber dieser Seiten nehmen den Schutz Ihrer persönlichen Daten sehr ernst. Wir behandeln Ihre personenbezogenen Daten vertraulich und entsprechend der gesetzlichen Datenschutzvorschriften sowie dieser Datenschutzerklärung.\n\nWenn Sie diese Website benutzen, werden verschiedene personenbezogene Daten erhoben. Personenbezogene Daten sind Daten, mit denen Sie persönlich identifiziert werden können. Die vorliegende Datenschutzerklärung erläutert, welche Daten wir erheben und wofür wir sie nutzen. Sie erläutert auch, wie und zu welchem Zweck das geschieht.\n\nWir weisen darauf hin, dass die Datenübertragung im Internet (z.B. bei der Kommunikation per E-Mail) Sicherheitslücken aufweisen kann. Ein lückenloser Schutz der Daten vor dem Zugriff durch Dritte ist nicht möglich.\n\n## 3. Datenerfassung\n### Log-Daten/Absturz-Berichte\n\nDer Provider der Seiten/PDF Archiver/PDF Archive Viewer erheben und speichern Informationen in so genannten Log-Daten bzw. Crash-Reports, die Ihr Browser/die App an Apple übermittelt. Dies sind:\n\n* Browsertyp und Browserversion\n* Gerätename\n* verwendetes Betriebssystem\n* Referrer URL\n* Uhrzeit der Serveranfrage\n* IP-Adresse\n\nEine Zusammenführung dieser Daten mit anderen Datenquellen wird nicht vorgenommen.\n\nGrundlage für die Datenverarbeitung ist Art. 6 Abs. 1 lit. b DSGVO, der die Verarbeitung von Daten zur Erfüllung eines Vertrags oder vorvertraglicher Maßnahmen gestattet.\n"
+            "value" : "## 1. Datenschutz auf einen Blick\n### Allgemeine Hinweise\n\nDie folgenden Hinweise geben einen einfachen Überblick darüber, was mit Ihren personenbezogenen Daten passiert, wenn Sie unsere Website besuchen. Personenbezogene Daten sind alle Daten, mit denen Sie persönlich identifiziert werden können. Ausführliche Informationen zum Thema Datenschutz entnehmen Sie unserer unter diesem Text aufgeführten Datenschutzerklärung.\n\n## 2. Allgemeine Hinweise und Pflichtinformationen\n### Datenschutz\n\nDie Betreiber dieser Seiten nehmen den Schutz Ihrer persönlichen Daten sehr ernst. Wir behandeln Ihre personenbezogenen Daten vertraulich und entsprechend der gesetzlichen Datenschutzvorschriften sowie dieser Datenschutzerklärung.\n\nWenn Sie diese Website benutzen, werden verschiedene personenbezogene Daten erhoben. Personenbezogene Daten sind Daten, mit denen Sie persönlich identifiziert werden können. Die vorliegende Datenschutzerklärung erläutert, welche Daten wir erheben und wofür wir sie nutzen. Sie erläutert auch, wie und zu welchem Zweck das geschieht.\n\nWir weisen darauf hin, dass die Datenübertragung im Internet (z.B. bei der Kommunikation per E-Mail) Sicherheitslücken aufweisen kann. Ein lückenloser Schutz der Daten vor dem Zugriff durch Dritte ist nicht möglich.\n\n## 3. Datenerfassung\n### Log-Daten/Absturz-Berichte\n\nDer Provider der Seiten/PDF Archiver/PDF Archive Viewer erheben und speichern Informationen in so genannten Log-Daten bzw. Crash-Reports, die Ihr Browser/die App an Apple übermittelt. Dies sind:\n\n* Browsertyp und Browserversion\n* Gerätename\n* verwendetes Betriebssystem\n* Referrer URL\n* Uhrzeit der Serveranfrage\n* IP-Adresse\n\nEine Zusammenführung dieser Daten mit anderen Datenquellen wird nicht vorgenommen.\n\nGrundlage für die Datenverarbeitung ist Art. 6 Abs. 1 lit. b DSGVO, der die Verarbeitung von Daten zur Erfüllung eines Vertrags oder vorvertraglicher Maßnahmen gestattet.\n\n## 4. Kickstart-Exchange-Banner\n### Kickstart SDK\n\nPDF Archiver zeigt einen Banner für eine andere App, aber nur, solange Sie kein Premium haben. Der Banner stammt von Kickstart Exchange, einem Dienst, über den App-Entwickler gegenseitig ihre Apps bewerben, und wird mit dem Kickstart SDK geladen. Im Datenschutzlabel im App Store gibt PDF Archiver für dieses SDK zwei Datentypen an: Produktinteraktion und Werbedaten, beide als Nutzungsdaten. Keiner davon wird mit Ihrer Identität verknüpft, und keiner wird für Tracking verwendet.\n"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "## 1. An overview of data protection\n### General\n\nThe following gives a simple overview of what happens to your personal information when you visit our website. Personal information is any data with which you could be personally identified. Detailed information on the subject of data protection can be found in our privacy policy found below.\n\n## 2. General information and mandatory information\n### Data protection\n\nThe operators of this website take the protection of your personal data very seriously. We treat your personal data as confidential and in accordance with the statutory data protection regulations and this privacy policy.\n\nIf you use this website, various pieces of personal data will be collected. Personal information is any data with which you could be personally identified. This privacy policy explains what information we collect and what we use it for. It also explains how and for what purpose this happens.\n\nPlease note that data transmitted via the internet (e.g. via email communication) may be subject to security breaches. Complete protection of your data from third-party access is not possible.\n\n## 3. Data collection\n### Log Data/Crash Reports\n\nThe website provider/PDF Archiver/PDF Archive Viewer collect and store information that your browser/the app transmits to Apple in \"log files\" or crash reports. These are:\n\n* Browser type and browser version\n* Device name\n* Operating system used\n* Referrer URL\n* Time and date of your use\n* IP address\n\nThese data will not be combined with data from other sources.\n\nThe basis for data processing is Art. 6 (1) (b) DSGVO, which allows the processing of data to fulfill a contract or for measures preliminary to a contract."
+            "value" : "## 1. An overview of data protection\n### General\n\nThe following gives a simple overview of what happens to your personal information when you visit our website. Personal information is any data with which you could be personally identified. Detailed information on the subject of data protection can be found in our privacy policy found below.\n\n## 2. General information and mandatory information\n### Data protection\n\nThe operators of this website take the protection of your personal data very seriously. We treat your personal data as confidential and in accordance with the statutory data protection regulations and this privacy policy.\n\nIf you use this website, various pieces of personal data will be collected. Personal information is any data with which you could be personally identified. This privacy policy explains what information we collect and what we use it for. It also explains how and for what purpose this happens.\n\nPlease note that data transmitted via the internet (e.g. via email communication) may be subject to security breaches. Complete protection of your data from third-party access is not possible.\n\n## 3. Data collection\n### Log Data/Crash Reports\n\nThe website provider/PDF Archiver/PDF Archive Viewer collect and store information that your browser/the app transmits to Apple in \"log files\" or crash reports. These are:\n\n* Browser type and browser version\n* Device name\n* Operating system used\n* Referrer URL\n* Time and date of your use\n* IP address\n\nThese data will not be combined with data from other sources.\n\nThe basis for data processing is Art. 6 (1) (b) DSGVO, which allows the processing of data to fulfill a contract or for measures preliminary to a contract.\n\n## 4. Kickstart Exchange banner\n### Kickstart SDK\n\nPDF Archiver shows a banner for another app, but only as long as you have no Premium. The banner comes from Kickstart Exchange, a service through which app developers promote each other's apps, and is loaded with the Kickstart SDK. In the App Store privacy label, PDF Archiver declares two data types for this SDK: Product Interaction and Advertising Data, both Usage Data. Neither is linked to your identity, and neither is used for tracking."
           }
         }
       }
@@ -1499,16 +1509,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dokument scannen"
-          }
-        }
-      }
-    },
-    "Scan documents" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dokumente scannen"
           }
         }
       }
@@ -1937,16 +1937,6 @@
       "isCommentAutoGenerated" : true,
       "shouldTranslate" : false
     },
-    "Tag & rename PDFs" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PDFs taggen & umbenennen"
-          }
-        }
-      }
-    },
     "Tags" : {
       "shouldTranslate" : false
     },
@@ -2127,6 +2117,16 @@
         }
       }
     },
+    "Unlimited documents" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbegrenzt archivieren"
+          }
+        }
+      }
+    },
     "Unlock PDF Archiver Premium" : {
       "localizations" : {
         "de" : {
@@ -2256,6 +2256,16 @@
         }
       }
     },
+    "You have used your %lld free documents." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine %lld Gratis-Dokumente sind aufgebraucht."
+          }
+        }
+      }
+    },
     "Your document list comes back within seconds. Searching inside documents is rebuilt while the app is open or your device is charging." : {
       "localizations" : {
         "de" : {
@@ -2302,16 +2312,6 @@
       "comment" : "Title of a storage type when the documents are stored in iCloud Drive.",
       "isCommentAutoGenerated" : true,
       "shouldTranslate" : false
-    },
-    "iCloud sync, open source" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud-Sync, Open Source"
-          }
-        }
-      }
     },
     "intro.find.description" : {
       "comment" : "Intro: Find Description",
