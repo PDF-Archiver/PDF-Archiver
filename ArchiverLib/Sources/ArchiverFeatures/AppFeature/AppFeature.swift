@@ -167,7 +167,7 @@ struct AppFeature {
                 case .saveDocument(let document, let shouldUpdatePdfMetadata):
                     // Only filing an Inbox document uses up a free one: an archived document stays editable.
                     let usesFreeDocument = state.premiumStatus == .inactive && !document.isTagged
-                    if usesFreeDocument, FreeTier.remainingDocuments(filed: state.freeDocumentsFiled) == 0 {
+                    if usesFreeDocument, FreeTier.isLimitReached(premiumStatus: state.premiumStatus, filed: state.freeDocumentsFiled) {
                         // Nothing is saved without a free document: the Inbox shows the paywall instead.
                         // The archive list keeps its document: a stack popped while its tab leaves the screen goes blank.
                         // Only with an open Inbox document: the selection is shared with the archive list.
@@ -186,7 +186,7 @@ struct AppFeature {
                         state.$freeDocumentsFiled.withLock { $0 += 1 }
                     }
 
-                    if usesFreeDocument, FreeTier.remainingDocuments(filed: state.freeDocumentsFiled) == 0 {
+                    if usesFreeDocument, FreeTier.isLimitReached(premiumStatus: state.premiumStatus, filed: state.freeDocumentsFiled) {
                         // The last free document: the paywall takes over the Inbox, a document would cover it.
                         closeInboxDetails(&state)
                     } else if case .untaggedDocumentList = action {
